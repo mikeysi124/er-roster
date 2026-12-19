@@ -1,27 +1,39 @@
 # ER-ROSTER — HANDOFF
 
-Fork ของ PleumA/PleumA.github.io (ตารางเวรแพทย์ client-side, Monte Carlo greedy ×300) เพื่อใช้กับเวร ER ศิริราช (เช้า/บ่าย/ดึก 8 ชม.)
-- repo: github.com/mikeysi124/er-roster · upstream ตอน fork = PleumA/PleumA.github.io · ตั้งแต่ 10 ก.ย. 2026 โค้ดจัดเวรของต้นทางอยู่ที่ PleumA/doctor-scheduler ส่วน main ของ repo เดิมเป็นเว็บประวัติของผู้ทำ remote `upstream` ในเครื่องยังชี้ที่เดิม
-- รัน: `npm install && npm run build && npx serve .` · test: `npm test` (22 suites)
+Fork ของตัวจัดเวรแพทย์ของ PleumA (client-side, greedy 1 ใบกับสุ่ม 300 ใบ เก็บใบคะแนนสูงสุด) เพื่อใช้กับเวร ER ศิริราช (เช้า/บ่าย/ดึก 8 ชม.)
+- repo: github.com/mikeysi124/er-roster · remote `upstream` ชี้ `PleumA/doctor-scheduler` ตั้งแต่ 19 ธ.ค. 2026 · หน้า GitHub ยังขึ้นว่า fork จาก PleumA/PleumA.github.io ซึ่งตอนนี้เป็นเว็บประวัติของผู้ทำ
+- **มี 2 branch** · `rebase/doctor-scheduler` คือฐานใหม่ ต้นทาง `b9543a9` วันที่ 11 พ.ย. 2026 บวก cap เวรดึก เครื่องนี้ checkout อยู่ที่ branch นี้ · `main` คือฐานเดิม v1.8.0 บวก cap เวรดึก ยังไม่ merge
+- บรรทัดรันกับเทสต์ข้างล่างเป็นของฐานใหม่ · ของ fork ทั้งหมดบนฐานใหม่ดูด้วย `git diff upstream/main rebase/doctor-scheduler --stat`
+- รัน: `npm ci` แล้ว `python3 -m http.server 3000 --bind 127.0.0.1` เปิด http://127.0.0.1:3000 · `npm run build` เฉพาะเมื่อเพิ่ม class Tailwind ที่ยังไม่มีใน `dist/output.css`
+- test: `CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm test` 53 suites · ไม่ตั้ง `CHROME_PATH` ชุด E2E ล้มเพราะหา Chrome ที่ path ของ Linux
 
 ## กฎเหล็ก
-- ใช้งานจริงให้ติ๊ก **Allow Blank Days = ON** เสมอ — ไม่งั้น cascade ระดับ 2–5 จะผ่อนกฎพัก คู่ conflict และกฎห้ามเวรวันก่อนวันหยุดเงียบๆ ตัววันขอหยุดเองไม่ถูกจัดเวร · ตรวจโค้ด 11 พ.ย. 2026 เดิมเขียนว่าทับ off request
+- ใช้งานจริงให้ติ๊ก **Allow Blank Days = ON** เสมอ — ไม่งั้น cascade ระดับ 2–5 จะผ่อนกฎพัก คู่ conflict และกฎห้ามเวรวันก่อนวันหยุด ตัววันขอหยุดเองไม่ถูกจัดเวร · ฐานเดิมบน main ผ่อนเงียบ ฐานใหม่จดทุกข้อที่ผ่อนในแผงคำเตือน · cap เวรดึกไม่ถูกผ่อนทั้ง 2 ฐาน · ตรวจโค้ด 11 พ.ย. 2026 เดิมเขียนว่าทับ off request
 - ตารางกับการตั้งค่าอยู่ในแท็บที่เปิดกับไฟล์ JSON ที่ export เอง `localStorage` เก็บแค่ธีม ภาษา และ flag คู่มือ ปิดแท็บก่อน export แล้วข้อมูลหาย · ห้ามเพิ่ม backend ที่ส่งชื่อ/วันลาออกนอกเครื่อง · แก้ 11 พ.ย. 2026 จากเดิมที่เขียนว่าข้อมูลอยู่ใน localStorage
-- แก้ solver ต้องมีเทสต์ใน `tests/*.test.js` (harness = eval app.js + mock DOM ดู `tests/nightCap.test.js`)
+- แก้ solver ต้องมีเทสต์ใน `tests/*.test.js` · ฐานใหม่ใช้ `tests/domHarness.js` โหลด `index.html` จริงด้วย jsdom ดู `tests/nightCap.test.js` · ฐานเดิมบน main ใช้ eval app.js กับ mock DOM
 - SheetJS โหลด 0.18.5 จาก cdnjs ที่ `index.html` กับ `sw.js` ใช้ export อย่างเดียว ถ้าจะเพิ่มนำเข้า Excel ให้เปลี่ยนเป็น 0.20.2 ขึ้นไปจาก cdn.sheetjs.com ก่อน รุ่นเดิมโดน CVE-2023-30533 ตอนอ่านไฟล์ · ที่มา [[2026-11-06-buu-ai-workshop-design-card-html-data-app]] ใน vault
 
 ## การตัดสินใจ
 - 30 ส.ค. 2026: เลือก fork+patch แทนเขียนใหม่/OR-Tools เพราะกะ 8 ชม. ตรงกับ Shift-Based Mode เดิม ขาดแค่ cap เวรดึก
 - 11 พ.ย. 2026: mike ok คง fork ไว้ก่อน ย้ายฐานไป PleumA/doctor-scheduler พร้อมรอบที่มีข้อมูลเวรจริงมาลอง · ทางที่ไม่เลือก ย้ายฐานทันที กับเลิก fork ใช้เว็บต้นทาง
+- 19 ธ.ค. 2026: mike สั่งกลับมาทำและเริ่มย้ายฐานก่อนมีข้อมูลเวรจริง · ทำใน branch แยก `main` คงฐานเดิมจน mike เคาะ merge · ค่าเริ่มต้นขั้นต่ำเวรต่อคนของ fork เป็น 0 ต้นทางใช้ 14 · cap เวรดึกเป็นกฎแข็งเฉพาะโหมด 3 ผลัด ครอบตัวจัดเวร หมอ special duty และการแก้มือ
 
-## ถ้ากลับมาทำ
-หยุดทำ 10 ธ.ค. 2569 ตาม `~/Knowledge/docs/2026-12-10-project-triage.md` กองเลิกทำ · ข้อในหัวข้อนี้คืองานค้างเดิม ย้ายมาเป็นบรรทัดธรรมดาที่ digest เช้าไม่นับ · กลับมาทำเมื่อไหร่ เปลี่ยนข้อที่ยังใช้เป็น `- [ ]`
-- ย้ายฐานไป `PleumA/doctor-scheduler` ในรอบเดียวกับที่ mike ส่งข้อมูลเวรจริง mike ok 11 พ.ย. 2026 · ขั้นตอนเมื่อย้าย branch แยก เปลี่ยน remote `upstream` เขียน cap เวรดึกใหม่ที่ตัวกรอง Hard Quota Ceiling ตั้งขั้นต่ำเวรเป็น 0 แล้วรันเทสต์ทั้งชุด
-- mike ส่งข้อมูลจริงมาลอง รายชื่อกับ role คนต่อกะ เดือนกับวัน off cap เวรดึก quota conflict หรือ Excel เดือนก่อน · รัน local ด้วย `python3 -m http.server 3000` เพราะ npx serve ไม่ขึ้นบนเครื่องนี้
-- mike เปิด GitHub Pages ของ fork ที่ Settings → Pages → branch main ถ้าจะใช้ผ่านเว็บ
+## งานค้าง
+กลับมาทำ 19 ธ.ค. 2026 ตามคำสั่ง mike หลังหยุด 10 ธ.ค. 2026 ตาม `~/Knowledge/docs/2026-12-10-project-triage.md`
+- [ ] mike ส่งข้อมูลเวรจริงมาลองบน branch `rebase/doctor-scheduler` รายชื่อกับ role คนต่อกะ เดือนกับวัน off cap เวรดึก quota conflict หรือ Excel เดือนก่อน · ชื่อจริงกับวันลาแทนด้วยรหัสก่อนให้ agent อ่าน ตามที่จดไว้ 12 พ.ย. 2026 หรือลองในเบราว์เซอร์เองแล้วเล่าผล
+- [ ] mike เคาะ merge `rebase/doctor-scheduler` เข้า `main` หลังลองข้อมูลจริง · ทางที่ไม่ต้อง force push คือ `git merge -s ours main` บน branch แล้ว fast-forward `main`
+- [ ] ก่อนให้คนอื่นใช้ ส่ง Codex ตรวจ diff ของ fork แล้ว mike เปิด GitHub Pages ที่ Settings → Pages → branch main
 
 ## STATUS
 
+- **2026-12-19** · session er-roster-rebase-1eb876 · mike สั่งกลับมาทำและเริ่มย้ายฐาน · remote `upstream` ชี้ `PleumA/doctor-scheduler` แล้ว · branch `rebase/doctor-scheduler` ตั้งจาก `upstream/main` `b9543a9` ห่างฐานเดิม `fef1bf0` 84 commit · โค้ดบน `main` ไม่ได้แตะ
+- **2026-12-19** · เขียน cap เวรดึกใหม่บนฐานใหม่ ไม่ได้ย้ายแพตช์เดิม · `isNightCapped` ใน `generateSingleScheduleCandidate` ใช้ 3 จุด คือตัวกรอง Hard Quota Ceiling ที่ครอบ cascade ทุกระดับ ตอนเลือกหมอ special duty และตอนวางหมอ special duty · `validateEdits` ปฏิเสธการแก้มือที่ทำให้เกิน cap ด้วยเหตุผล `nightCap` · `getCurrentConfig` กับ `applyConfig` เก็บและคืนค่า `inputNightCap` ไฟล์ JSON ที่ไม่มีคีย์นี้ได้ 0 · ขั้นต่ำเวรที่มากกว่า cap ถูกปฏิเสธพร้อมตัวเลขทั้ง 2 ตัว · นอกโหมด 3 ผลัด cap เป็น 0
+- **2026-12-19** · ค่าเริ่มต้นขั้นต่ำเวรต่อคนใน `index.html` เปลี่ยนจาก 14 เป็น 0 · แก้ข้อความคู่มือในแอป 2 ภาษา กับ README DEVELOPER_GUIDE logic_report ให้ตรง · เทสต์ E2E ข้อขั้นต่ำ 14 ตั้งค่า 14 เองก่อนตรวจ
+- **2026-12-19** · บั๊กทางลัด special duty 3 ตัวที่ fork แก้เมื่อ 17 พ.ย. ต้นทางกันไว้แล้วด้วยการตรวจกฎซ้ำที่ช่องที่ลงจริง `strictOk(chosenSpecial, i)` · ย้ายโจทย์ TEST 9 กับ TEST 10 เดิมมาอยู่ใน `tests/nightCap.test.js` ผ่านทั้งคู่ และแดงเมื่อถอดการตรวจซ้ำนั้น
+- **2026-12-19** · `npm test` ผ่าน 53 ชุด คือของต้นทาง 52 กับ `tests/nightCap.test.js` 11 ข้อ · lint 0 error · `npm run build` ได้ `dist/output.css` เท่าเดิม · ถอดโค้ดทีละจุด 10 แบบ เทสต์แดง 9 แบบ แบบที่ไม่แดงคือเช็ค cap ตอนวางหมอ special duty ซึ่งทางเดินตอนนี้ไปไม่ถึงเพราะเช็คตอนเลือกกันไว้ก่อน คงไว้เป็นด่านที่ช่องจริง
+- **2026-12-19** · ลองในแอปจริงด้วย Chrome กับ WebKit จอ 1440 กับ 390 โหมดสว่างกับมืด รวม 8 ชุด หมอตัวอย่าง 6 คน ธ.ค. 2026 · cap 6 เวรดึกสูงสุดคนละ 6 ไม่ขาดคน · cap 5 ทุกคนดึก 5 ขาด 1 คืน · แก้มือเกิน cap ขึ้น "แก้ไม่ได้ (เกินเวรดึกสูงสุด): E จะเกินเวรดึกสูงสุด 5 เวร" · console error 0 · ป้ายแยกเป็นชื่อกับคำอธิบาย 2 บรรทัดเพราะจอ 390 ตัดกลางวลี · ช่อง cap ใช้ `focus:ring-1` เพราะ `focus:border-duty` อย่างเดียวไม่ขึ้นในโหมดมืด
+- **2026-12-19** · ของต้นทางที่เห็นแต่ไม่ได้แก้ 3 ข้อ · ช่องจำนวนเวรเช้า บ่าย ดึกไม่แสดง focus ในโหมดมืด · ปุ่มเพิ่มคู่ขัดแย้งแทบมองไม่เห็นในโหมดมืด · ป้าย "จำนวนเวรบ่าย" ขึ้น 2 บรรทัดใน WebKit จอ 390 · ยังไม่ผ่าน Codex เพราะยังไม่ deploy
+- **2026-12-19** · ไม่ได้ทำ · ตัวเตือนล่วงหน้าเมื่อ cap คูณจำนวนหมอน้อยกว่าช่องเวรดึก ตอนนี้ขึ้นเป็นเวรขาดคนในผล · ลองโหมดกะคู่ role กับข้อมูลจริง
 - **2026-12-10** · session triage-a-1cf649 · หยุดทำตามทาง A ของ `~/Knowledge/docs/2026-12-10-project-triage.md` · ย้ายงานค้าง 3 ข้อไปหัวข้อ ถ้ากลับมาทำ · ไม่ลบไฟล์
 ### 17 พ.ย. 2026
 - session mikey-b6 · คาบ AI I เสริม คาบ 5 local search ใช้ er-roster เป็นโจทย์งานกลุ่มของ mike · ไม่ได้แก้โค้ด ไม่ได้รันเทสต์

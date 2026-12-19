@@ -571,7 +571,7 @@
                         <div>
                             <label for="inputMinNightShifts" class="field-label"
                                 data-i18n="minShiftsPerDoctor">ขั้นต่ำเวรต่อคน</label>
-                            <input type="number" id="inputMinNightShifts" value="14" min="0" max="60"
+                            <input type="number" id="inputMinNightShifts" value="0" min="0" max="60"
                                 class="w-full bg-white dark:bg-night border border-rule dark:border-rule-dark rounded-md px-3 py-2 text-sm outline-none font-medium text-ink dark:text-slate-100 focus:border-duty focus:ring-1 focus:ring-duty">
                             <p class="hint mt-1.5" data-i18n="minShiftsPerDoctorDesc">
                                 ถ้าไม่ถึงขั้นต่ำ ระบบจะเพิ่มแพทย์เสริมเฉพาะเมื่อจำเป็น หรือแจ้งว่าเป็นไปไม่ได้</p>
@@ -739,6 +739,10 @@
                                 <label for="inputNightSlots" class="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1 text-center" data-i18n="nightSlotsLabel">เวรดึก (Night)</label>
                                 <input type="number" id="inputNightSlots" value="1" min="0" max="10" class="w-full bg-white dark:bg-night border border-rule dark:border-rule-dark rounded-[3px] px-2 py-1.5 text-[12px] outline-none text-center font-medium text-ink dark:text-slate-100 focus:border-duty">
                             </div>
+                        </div>
+                        <div class="flex items-center justify-between gap-3">
+                            <label for="inputNightCap" class="text-[11px] font-bold text-slate-600 dark:text-slate-400" data-i18n="nightCapLabel">เวรดึกสูงสุดต่อคน<span class="block font-normal" data-i18n="nightCapHint">0 = ไม่จำกัด</span></label>
+                            <input type="number" id="inputNightCap" value="0" min="0" max="90" class="w-16 shrink-0 bg-white dark:bg-night border border-rule dark:border-rule-dark rounded-[3px] px-2 py-1.5 text-[12px] outline-none text-center font-medium text-ink dark:text-slate-100 focus:border-duty focus:ring-1 focus:ring-duty">
                         </div>
                     </div>
                     <div class="flex items-center justify-between p-2">

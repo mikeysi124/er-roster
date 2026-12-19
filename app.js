@@ -312,6 +312,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (nightSlotsInput) {
         nightSlotsInput.addEventListener('change', () => generateSchedule());
     }
+    const nightCapInput = document.getElementById('inputNightCap');
+    if (nightCapInput) {
+        nightCapInput.addEventListener('change', () => generateSchedule());
+    }
 
     const defaultSlotsInput = document.getElementById('inputDefaultSlots');
     if (defaultSlotsInput) {
@@ -1232,6 +1236,10 @@ function parseUIConfig() {
         afternoonSlots = 1;
         nightSlots = 1;
     }
+    // Hard cap on Night shifts per doctor (0 = unlimited). Shift-Based Mode only.
+    const nightCap = isShiftBased
+        ? Math.max(0, parseInt(document.getElementById('inputNightCap')?.value, 10) || 0)
+        : 0;
 
     const chkSoftAlternate = document.getElementById('chkSoftAlternate')?.checked ?? true;
     const selectAlternateStrength =
@@ -1759,6 +1767,7 @@ function parseUIConfig() {
         morningSlots,
         afternoonSlots,
         nightSlots,
+        nightCap,
         minNightShifts,
         allowExtraNightDoctor,
     };
@@ -1874,6 +1883,13 @@ function parseUIConfig() {
     }
     let floorPlanError = null;
     try {
+        if (floorApplies && nightCap > 0 && minNightShifts > nightCap) {
+            throw new Error(
+                currentLang === 'th'
+                    ? `ขั้นต่ำ ${minNightShifts} เวรต่อคนมากกว่าเวรดึกสูงสุดต่อคน ${nightCap} ให้ลดขั้นต่ำหรือเพิ่มเวรดึกสูงสุด`
+                    : `The ${minNightShifts}-shift minimum is above the night cap of ${nightCap}. Lower the minimum or raise the cap.`
+            );
+        }
         if (floorApplies) {
             const nightDays = [];
             for (let d = 1; d <= numDays; d++) if (!noDutySet.has(d)) nightDays.push(d);
@@ -2163,6 +2179,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
         morningSlots,
         afternoonSlots,
         nightSlots,
+        nightCap = 0,
         carryOver,
         periodStart,
     } = config;
@@ -2374,6 +2391,13 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
             return false;
         };
 
+        // Hard night cap: a doctor at the cap never takes a Night slot, at any cascade level
+        const isNightCapped = (doc, slotIdx) =>
+            isShiftBased &&
+            nightCap > 0 &&
+            slotIdx >= morningSlots + afternoonSlots &&
+            nCounts[doc] >= nightCap;
+
         let slotsPerDay = 0;
         let dayRoleSlots = getRoleSlotsForDay(day);
         const daySlotsList = expandSlots(dayRoleSlots);
@@ -2435,6 +2459,12 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                     // 1. Hard Quota Ceiling
                     const key = getQuotaKey(doc, config);
                     if (quota[key] !== undefined && tCounts[doc] >= quota[key]) return false;
+                    // Night cap at the slot this doctor would take (the first slot of their role)
+                    const ownSlot = Math.max(
+                        0,
+                        daySlotsList.indexOf(doctorRoles[doc] || 'Default')
+                    );
+                    if (isNightCapped(doc, ownSlot)) return false;
                     // Same hard rules as a normal pick
                     return strictOk(doc, 0);
                 });
@@ -2452,6 +2482,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                     chosenSpecial &&
                     specialRole === reqRole &&
                     !specialDoctorAssigned &&
+                    !isNightCapped(chosenSpecial, i) &&
                     strictOk(chosenSpecial, i)
                 ) {
                     selected.push(chosenSpecial);
@@ -2479,6 +2510,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                             const qVal = quota[key];
                             if (tCounts[doc] >= qVal) return false;
                         }
+                        if (isNightCapped(doc, i)) return false;
                         return true;
                     });
                     let availableDocs = [];
@@ -3786,6 +3818,18 @@ function validateEdits(config, edits) {
             rows.forEach((_, i) => (total += sim(i + 1).filter((n) => n === doc).length));
             if (total > config.quota[key])
                 return fail('quota', 'quota', { doc, quota: config.quota[key] });
+        }
+
+        if (isNight && config.nightCap > 0) {
+            let nights = 0;
+            rows.forEach(
+                (_, i) =>
+                    (nights += sim(i + 1)
+                        .slice(nightStart)
+                        .filter((n) => n === doc).length)
+            );
+            if (nights > config.nightCap)
+                return fail('nightCap', 'nightCap', { doc, cap: config.nightCap });
         }
     }
 
@@ -5428,6 +5472,7 @@ function getCurrentConfig() {
             inputMorningSlots: document.getElementById('inputMorningSlots')?.value || '1',
             inputAfternoonSlots: document.getElementById('inputAfternoonSlots')?.value || '1',
             inputNightSlots: document.getElementById('inputNightSlots')?.value || '1',
+            inputNightCap: document.getElementById('inputNightCap')?.value || '0',
         },
         checkboxes: {
             chkCustomDateRange: document.getElementById('chkCustomDateRange')?.checked || false,
@@ -5705,6 +5750,10 @@ function applyConfig(config) {
     const inputNightSlotsEl = document.getElementById('inputNightSlots');
     if (inputNightSlotsEl && (!config.inputs || !Object.hasOwn(config.inputs, 'inputNightSlots'))) {
         inputNightSlotsEl.value = '1';
+    }
+    const inputNightCapEl = document.getElementById('inputNightCap');
+    if (inputNightCapEl && (!config.inputs || !Object.hasOwn(config.inputs, 'inputNightCap'))) {
+        inputNightCapEl.value = '0';
     }
 
     // Explicitly trigger the custom date range toggle logic

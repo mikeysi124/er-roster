@@ -68,6 +68,15 @@ async function waitFor(page, fn, timeout = 10000) {
         });
 
         await test('default roster meets the 14-shift floor', async () => {
+            // er-roster fork: the floor is off by default, so switch it on first (the input sits
+            // in a collapsed panel, so it is set directly)
+            await page.evaluate(() => {
+                document.getElementById('inputMinNightShifts').value = '14';
+                return generateSchedule();
+            });
+            await waitFor(page, () =>
+                page.evaluate(() => !isCalculating && globalResult.config.minNightShifts === 14)
+            );
             const data = await page.evaluate(() => ({
                 floor: globalResult.config.minNightShifts,
                 totals: globalResult.summary.map((s) => s.total),

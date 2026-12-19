@@ -202,7 +202,7 @@ A schedule with a **smaller penalty** (higher score) is more balanced and contai
 
 ### 5. Night Floor & Extra-Doctor Plan
 
-**Inputs**: "Minimum shifts per doctor" (`inputMinNightShifts`, UI default 14, clamped 0..60, **0 disables**) and "Allow an extra doctor on a night" (`chkAllowExtraNightDoctor`, default on). If either element is absent the parser falls back to 0 / on.
+**Inputs**: "Minimum shifts per doctor" (`inputMinNightShifts`, UI default 0 in this fork, clamped 0..60, **0 disables**) and "Allow an extra doctor on a night" (`chkAllowExtraNightDoctor`, default on). If either element is absent the parser falls back to 0 / on.
 
 **Where it applies** (`floorApplies` in `parseUIConfig`): standard, role-based and shift-night (non-role) rosters. Role+shift rosters and quota mode use the legacy solver and show a one-time warning toast. What counts toward the floor: every duty in standard/role mode (`tCounts`); only Night slots in shift mode (`nCounts`).
 

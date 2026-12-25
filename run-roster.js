@@ -2,19 +2,11 @@
 //   node run-roster.js <config.json>
 // The config is the file the app's "Export Config" button writes. Doctor names in it must be
 // codes (A, B, C), never real names: whatever runs this script reads the names it prints.
-// Runs the real app through tests/domHarness.js, prints the table and re-checks off requests
-// and the night cap on its own.
-// shortcut: 3-shift mode and off dates as day numbers or ranges only, extend for roles or dd/mm/yyyy
+// Runs the real app through tests/domHarness.js, prints the table and re-checks on its own:
+// off requests, one duty a day, no morning after a night, the night cap.
+// shortcut: 3-shift mode and off dates as day numbers or ranges only, extend for dd/mm/yyyy
 const fs = require('fs');
 const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
-
-const days = (spec) =>
-    String(spec)
-        .split(',')
-        .flatMap((p) => {
-            const [a, b] = p.trim().split('-').map(Number);
-            return Array.from({ length: (b || a) - a + 1 }, (_, i) => a + i);
-        });
 
 (async () => {
     if (!process.argv[2]) {
@@ -23,10 +15,8 @@ const days = (spec) =>
     }
     const cfg = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
     const w = await loadApp();
-    await importJSON(w, cfg);
-    w.toasts.length = 0;
-    w.eval('globalResult = null'); // a rejected run must not leave an earlier result behind
-    await w.generateSchedule();
+    w.eval('globalResult = null'); // a rejected run must not leave the start-up result behind
+    await importJSON(w, cfg); // the import builds the roster; its warnings are printed below
     await settle(w);
     const g = snap(w, 'globalResult');
     const rc = g && snap(w, 'resultConfig()');
@@ -40,13 +30,46 @@ const days = (spec) =>
     const cut = [rc.morningSlots, rc.morningSlots + rc.afternoonSlots];
     const name = (s) => (!s ? '-' : s.name === SHORT ? 'ขาด' : s.name);
     const bad = [];
-    const off = new Set(
-        (cfg.offData || []).flatMap((r) => {
-            if (/[^\d,\s-]/.test(String(r.date))) bad.push(`ตรวจวันขอหยุดไม่ได้ ${r.date}`);
-            return days(r.date).flatMap((d) => r.names.split(',').map((n) => `${d}|${n.trim()}`));
-        })
-    );
+    const doctors = snap(w, 'doctors');
+    const clean = w.eval('sanitizeName');
+    const known = (n, where) => {
+        if (n && !doctors.includes(n)) bad.push(`${where}มีชื่อ ${n} ที่ไม่อยู่ในรายชื่อ`);
+    };
+    const off = new Set();
+    (cfg.offData || []).forEach((r) => {
+        const names = String(r.names ?? '')
+            .split(',')
+            .map((n) => clean(n))
+            .filter(Boolean);
+        names.forEach((n) => known(n, 'วันขอหยุด'));
+        if (!names.length) return;
+        String(r.date)
+            .split(',')
+            .forEach((p) => {
+                const m = p.trim().match(/^(\d+)(?:-(\d+))?$/);
+                const [a, b] = m ? [Number(m[1]), Number(m[2] ?? m[1])] : [];
+                if (!m || a < 1 || a > b || b > rc.numDays)
+                    return bad.push(`ตรวจวันขอหยุดไม่ได้ ${p.trim()}`);
+                for (let d = a; d <= b; d++) names.forEach((n) => off.add(`${d}|${n}`));
+            });
+    });
+    // A misspelt name in these two silently switches the rule off
+    const inputs = cfg.inputs || {};
+    String(inputs.inputConflicts ?? '')
+        .split(/[\n,]+/)
+        .forEach((p) => {
+            const sep = [' conflicts with ', ' conflicts ', ':', '-'].find((x) => p.includes(x));
+            p.trim()
+                .split(sep || /\s+/)
+                .forEach((n) => known(n.trim(), 'คู่ห้ามอยู่ด้วยกัน'));
+        });
+    if (rc.useSpecialRule)
+        String(inputs.inputSpecialDocs ?? '')
+            .split(',')
+            .forEach((n) => known(n.trim(), 'เวรล็อกคิว'));
+    if (rc.roleBased) console.log('บทบาท', w.document.getElementById('inputDoctorRoles').value);
     let shortage = 0;
+    let lastNight = [];
     console.log('วัน | เช้า | บ่าย | ดึก');
     for (const row of g.schedule) {
         const names = row.selectedDocs.map(name);
@@ -55,7 +78,10 @@ const days = (spec) =>
             if (off.has(`${row.day}|${n}`)) bad.push(`${n} ลงเวรวันขอหยุด ${row.day}`);
             if (n !== 'ขาด' && n !== '-' && names.indexOf(n) !== i)
                 bad.push(`${n} ซ้ำ 2 กะวันที่ ${row.day}`);
+            if (i < cut[0] && n !== 'ขาด' && n !== '-' && lastNight.includes(n))
+                bad.push(`${n} ดึกวันที่ ${row.day - 1} ต่อเช้าวันที่ ${row.day}`);
         });
+        lastNight = names.slice(cut[1]);
         const part = (a, b) => names.slice(a, b).join(' ') || '-';
         const label = `${String(row.day).padStart(2)} ${row.dayName.slice(0, 3)}${row.isHoliday ? '*' : ' '}`;
         console.log(`${label} | ${part(0, cut[0])} | ${part(cut[0], cut[1])} | ${part(cut[1])}`);
@@ -72,6 +98,7 @@ const days = (spec) =>
         `\nช่องขาดคน ${shortage} · กฎที่ผ่อน ${g.relaxations.length} · Allow Blank Days ${rc.allowBlankDays}`
     );
     if (g.relaxations.length) console.log(JSON.stringify(g.relaxations, null, 1));
+    console.log('ไม่ได้ดูเวรท้ายเดือนก่อน ต้องตรวจวันพักกับดึกต่อเช้าช่วงต้นเดือนเอง');
     console.log(bad.length ? 'SELF-CHECK FAIL\n' + bad.join('\n') : 'SELF-CHECK OK');
     process.exit(bad.length ? 1 : 0);
 })();

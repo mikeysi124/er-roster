@@ -131,7 +131,7 @@ During standard selection (Cascade Level 1), the solver filters out doctors usin
 3.  **Double Shift Rule**: A doctor already assigned to a slot on `day` cannot be assigned to another slot on the same `day`.
 4.  **Off Requests**: Excludes doctors who requested `day` off. Under standard mode, it also excludes doctors who requested `day + 1` off. Under Shift-Based mode, the day-before-off rule only applies to **Night shift slots** (a doctor with an off request tomorrow may still work Morning and Afternoon slots today).
 5.  **Night-to-Morning Spacing (Shift-Based Mode)**: Under Shift-Based mode, a doctor assigned to any Night shift slot on `day - 1` is strictly excluded from all Morning shift slots on `day`.
-6.  **Rest Gap (`restBroken`)**: Excludes a doctor who worked on any of the previous `offDutyPeriod - 1` days. The UI value is 0-based (section 11): gap 0 = no rest, 1 = no duty the day after a duty (`offDutyPeriod` 2), and so on. On day 1 the look-back also reads the carry-over (section 8).
+6.  **Rest Gap (`restBroken`)**: Excludes a doctor who worked on any of the previous `offDutyPeriod - 1` days. The UI value is 0-based (section 11): gap 0 = no rest, 1 = no duty the day after a duty (`offDutyPeriod` 2), and so on. The look-back also reads the carry-over (section 8) on every day the gap still reaches.
 7.  **Holiday Spacing (`holidayAdjacent`)**: If `day` is a holiday/weekend, excludes doctors who worked on the immediately preceding holiday/weekend day (including across the period boundary on day 1).
 8.  **Special-pool hold**: On a locked day, other special-pool doctors are held back for the locked pick.
 9.  **Conflict List**: Excludes doctor `A` if doctor `B` is already scheduled on the same day and `A` is in `B`'s conflict list.
@@ -238,9 +238,9 @@ Whenever the cascade picks a doctor at level 2 or deeper, the candidate records,
 
 ### 8. Cross-Period Carry-Over
 
-`buildCarryOver(result)` records, per doctor, the duties in the last `max(offDutyPeriod, 2)` days of a result as `{ date, type: 'night' | 'duty', holiday }`. It is rebuilt from the **live schedule**, so manual edits are included, and also stored on `globalResult.carryOver` after overrides are applied.
+`buildCarryOver(result)` records, per doctor, the duties in the last 6 days of a result (the longest gap the UI allows, because the next period may set a longer one) as `{ date, type: 'night' | 'duty', holiday }`. A result shorter than that also hands on the duties it was given itself, as long as they fall in those 6 days. It is rebuilt from the **live schedule**, so manual edits are included, and also stored on `globalResult.carryOver` after overrides are applied.
 
-`parseUIConfig` passes it to the next run only if the new period starts the day right after the previous result's last date **and** the doctor set (sorted) is identical. Otherwise it is ignored (re-running the same start date keeps that result's own carry-in). On day 1 it feeds the rest gap, the holiday-adjacency rule and, in shift mode, the night-to-morning rule; `validateEdits` reads the same record.
+`parseUIConfig` passes it to the next run only if the new period starts the day right after the previous result's last date **and** the doctor set (sorted) is identical. Otherwise it is ignored (re-running the same start date keeps that result's own carry-in). It feeds the rest gap on every day the gap reaches and, on day 1, the holiday-adjacency rule and, in shift mode, the night-to-morning rule; `validateEdits` reads the same record.
 
 ### 9. Determinism
 
@@ -420,7 +420,7 @@ Here is a detailed breakdown of the functions in `app.js`:
 
 #### `importConfigJSON(event)`
 *   **Responsibility**: Processes an imported JSON file.
-*   **Validation**: Verifies that the JSON contains valid arrays for `doctors`, `offData`, and `extraSlotsData` to prevent crashes.
+*   **Validation**: Verifies that the JSON contains valid arrays for `doctors`, `offData`, and `extraSlotsData` to prevent crashes. Names in `offData` are cleaned the same way as the doctor list; a name that is not in the list is dropped and shown in a warning after the run.
 *   **Versioning**: Exports carry `configVersion: 2`. A file without it (version 1) stored Off Duty Period 1-based; the importer subtracts one (floor 0) so the 0-based UI shows the same real gap. A file without `inputMinNightShifts` sets the floor to 0 so older configs keep their legacy behaviour.
 *   **Overrides**: Imported `manualOverrides` are held in `pendingOverrides` and adopted only when the next solver run commits; they are then re-validated (see the override pipeline below).
 *   **Syncing**: Restores variables, fills in input fields and checkboxes, triggers layout redrawing, and runs the solver.

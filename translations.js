@@ -220,6 +220,7 @@ const translations = {
         calendarGoogleHint:
             'ดาวน์โหลดไฟล์ .ics แล้ว — นำเข้าไฟล์ในหน้า Google Calendar ที่เปิดขึ้น',
         importInvalid: 'ไฟล์ตั้งค่าไม่ถูกต้อง ไม่มีการเปลี่ยนแปลงข้อมูล',
+        importOffUnknown: 'ตัดวันขอหยุดของชื่อที่ไม่อยู่ในรายชื่อแพทย์: {names}',
         yearInvalid: 'กรุณาระบุปีให้ถูกต้อง (4 หลัก เช่น 2026 หรือ 2569)',
         monthInvalid: 'กรุณาระบุเดือนให้ถูกต้อง (1-12)',
         overridesCleared: 'ล้างการแก้ไขเวรด้วยมือแล้ว เพราะเปลี่ยนช่วงเวลา',
@@ -467,6 +468,7 @@ const translations = {
         calendarGoogleHint:
             '.ics downloaded — import it on the Google Calendar page that just opened',
         importInvalid: 'Invalid config file. Nothing was changed.',
+        importOffUnknown: 'Off requests dropped, not in the doctor list: {names}',
         yearInvalid: 'Enter a valid year (4 digits, e.g. 2026 or 2569).',
         monthInvalid: 'Enter a valid month (1-12).',
         overridesCleared: 'Manual edits were cleared because the period changed.',

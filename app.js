@@ -1172,9 +1172,15 @@ const dayDiff = (a, b) =>
 // The last duties of the committed result, so the next contiguous period can honour rest and night->morning
 function buildCarryOver(result) {
     const { schedule, dates, config: c, doctors: docs } = result;
-    const keep = Math.max(c.offDutyPeriod, 2);
+    const keep = 6; // the longest rest gap the UI allows: the next period may set a longer one
+    const last = isoLocal(dates[dates.length - 1]);
     const dutiesByDoctor = {};
-    docs.forEach((d) => (dutiesByDoctor[d] = []));
+    docs.forEach((d) => {
+        // A period shorter than that also hands on what it was given
+        dutiesByDoctor[d] = (c.carryOver?.dutiesByDoctor[d] || []).filter(
+            (duty) => dayDiff(duty.date, last) < keep
+        );
+    });
     for (let i = Math.max(0, schedule.length - keep); i < schedule.length; i++) {
         schedule[i].selectedDocs.forEach((s, idx) => {
             const name = s && s.name;
@@ -1312,9 +1318,12 @@ function parseUIConfig() {
     const specialRuleDays = new Set();
     if (useSpecialRule) {
         if (lockConditionType === 'firstNDays') {
-            const startD = parseInt(document.getElementById('inputSpecialStartDay')?.value) || 1;
+            const startD = Math.max(
+                1,
+                parseInt(document.getElementById('inputSpecialStartDay')?.value) || 1
+            );
             const endD = parseInt(document.getElementById('inputSpecialDays').value) || 0;
-            for (let d = startD; d <= endD; d++) specialRuleDays.add(d);
+            for (let d = startD; d <= Math.min(endD, numDays); d++) specialRuleDays.add(d);
         } else {
             for (let d = 1; d <= numDays; d++) {
                 const dateObj =
@@ -1505,7 +1514,7 @@ function parseUIConfig() {
                 const start = parseInt(parts[0]);
                 const end = parseInt(parts[1]);
                 if (!isNaN(start) && !isNaN(end) && start <= end && s) {
-                    for (let i = start; i <= end; i++) {
+                    for (let i = start; i <= Math.min(end, numDays); i++) {
                         extraSlotsMap[i] = s;
                     }
                 }
@@ -2178,7 +2187,6 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
         isShiftBased,
         morningSlots,
         afternoonSlots,
-        nightSlots,
         nightCap = 0,
         carryOver,
         periodStart,
@@ -2380,13 +2388,8 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
             }
             if (isShiftBased && slotIdx < morningSlots && day > 1) {
                 const prevDayDocs = scheduleMap[day - 1] || [];
-                for (
-                    let s = morningSlots + afternoonSlots;
-                    s < morningSlots + afternoonSlots + nightSlots;
-                    s++
-                ) {
-                    if (prevDayDocs[s] === doc) return true;
-                }
+                // To the end of the row: the night floor plan adds extra Night slots there
+                if (prevDayDocs.slice(morningSlots + afternoonSlots).includes(doc)) return true;
             }
             return false;
         };
@@ -2418,14 +2421,14 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
             let chosenSpecial = null;
             let specialRole = null;
 
-            // Rest look-back, including the rest carried in from the previous period on day 1
+            // Rest look-back, including the rest carried in from the previous period
             const restBroken = (doc) => {
                 for (let lookBack = 1; lookBack < offDutyPeriod; lookBack++) {
                     if ((scheduleMap[day - lookBack] || []).includes(doc)) return true;
                 }
-                if (day === 1 && carryOver) {
+                if (carryOver) {
                     for (const duty of carryOver.dutiesByDoctor[doc] || []) {
-                        if (dayDiff(duty.date, periodStart) < offDutyPeriod) return true;
+                        if (dayDiff(duty.date, periodStart) + day - 1 < offDutyPeriod) return true;
                     }
                 }
                 return false;
@@ -4469,7 +4472,7 @@ function renderTableView(config) {
             const role = getSlotRole(i - 1);
             if (role && role !== 'Default') {
                 const colorClass = roleColors[role] || 'text-ink-2 dark:text-slate-400';
-                subHeader = `<div class="text-[10px] font-medium mt-0.5 ${colorClass}">${role}</div>`;
+                subHeader = `<div class="text-[10px] font-medium mt-0.5 ${colorClass}">${esc(role)}</div>`;
             }
         }
         headerHtml += `
@@ -5562,6 +5565,8 @@ function sanitizeConfig(raw) {
             return { ok: false, error: 'doctors list is empty' };
     }
     const known = (n) => raw.doctors == null || config.doctors.includes(n);
+    const roster = config.doctors || doctors; // a file without a list keeps the current one
+    const unknownOff = new Set();
     if (raw.offData != null) {
         config.offData = withIds(raw.offData).map((r) => ({
             id: r.id,
@@ -5570,9 +5575,8 @@ function sanitizeConfig(raw) {
                 typeof r.names === 'string'
                     ? r.names
                           .split(',')
-                          .map((n) => n.trim())
-                          .map((n) => rename.get(n) ?? n)
-                          .filter((n) => n && known(n))
+                          .map((n) => sanitizeName(n))
+                          .filter((n) => n && (roster.includes(n) || !unknownOff.add(n)))
                           .join(', ')
                     : '',
         }));
@@ -5611,7 +5615,7 @@ function sanitizeConfig(raw) {
     }
     // ponytail: the free-text inputs (inputDoctorRoles, inputConflicts, inputSpecialDocs) are not
     // rewritten on a rename; a name containing ':' is unparseable in their "A:R1" format anyway.
-    return { ok: true, config };
+    return { ok: true, config, unknownOff: [...unknownOff] };
 }
 
 // Write a (sanitized) config into state and the DOM. May throw part-way; callers restore.
@@ -5781,10 +5785,11 @@ window.importConfigJSON = function (event) {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = function (e) {
+    reader.onload = async function (e) {
         const snapshot = JSON.parse(JSON.stringify(getCurrentConfig()));
         const savedPending = pendingOverrides;
         let applied = false;
+        let unknownOff = [];
         try {
             const checked = sanitizeConfig(JSON.parse(e.target.result));
             if (!checked.ok) {
@@ -5793,6 +5798,7 @@ window.importConfigJSON = function (event) {
                 return;
             }
             const config = checked.config;
+            unknownOff = checked.unknownOff;
 
             try {
                 applyConfig(config);
@@ -5823,7 +5829,15 @@ window.importConfigJSON = function (event) {
             const importInput = document.getElementById('importConfigFile');
             if (importInput) importInput.value = ''; // Reset file input
         }
-        if (applied && window.initialized) generateSchedule(); // Re-calculate
+        if (applied && window.initialized) await generateSchedule(); // Re-calculate
+        // Last, so the run's own toasts do not replace it
+        if (applied && unknownOff.length)
+            showToast(
+                translations[currentLang].importOffUnknown.replace('{names}', () =>
+                    unknownOff.join(', ')
+                ),
+                true
+            );
     };
     reader.readAsText(file);
 };

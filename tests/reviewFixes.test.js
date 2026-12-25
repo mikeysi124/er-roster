@@ -1,0 +1,231 @@
+// Bugs found by the 25 Dec 2026 review of the fork: each one broke a rule without telling anyone.
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFile } = require('child_process');
+const {
+    loadApp,
+    reset,
+    settle,
+    setInput,
+    snap,
+    importJSON,
+    runner,
+    sleep,
+} = require('./domHarness');
+
+const rows = (w) =>
+    snap(w, 'globalResult.schedule').map((r) => r.selectedDocs.map((s) => s && s.name));
+
+const shiftConfig = (over = {}) => ({
+    configVersion: 2,
+    doctors: over.doctors || ['A', 'B', 'C', 'D', 'E', 'F'],
+    offData: over.offData || [],
+    extraSlotsData: [],
+    manualOverrides: over.manualOverrides || {},
+    inputs: {
+        inputMonth: '2',
+        inputYear: '2026',
+        inputMorningSlots: '1',
+        inputAfternoonSlots: '1',
+        inputNightSlots: '1',
+        inputOffDutyPeriod: '0',
+        ...over.inputs,
+    },
+    checkboxes: { chkShiftBased: true, chkAllowBlankDays: true, ...over.checkboxes },
+});
+
+const runRoster = (cfg) =>
+    new Promise((resolve) => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roster-'));
+        const file = path.join(dir, 'config.json');
+        fs.writeFileSync(file, JSON.stringify(cfg));
+        execFile(
+            process.execPath,
+            [path.join(__dirname, '..', 'run-roster.js'), file],
+            (err, stdout, stderr) => {
+                fs.rmSync(dir, { recursive: true });
+                resolve({ code: err ? err.code : 0, out: stdout + stderr });
+            }
+        );
+    });
+
+(async () => {
+    const w = await loadApp();
+    const { test, done } = runner('reviewFixes');
+
+    await test('an off request follows a doctor name that the import cleaned up', async () => {
+        reset(w);
+        await importJSON(
+            w,
+            shiftConfig({
+                doctors: [' A  B ', 'C', 'D', 'E'],
+                offData: [{ id: 1, date: '1-28', names: ' A  B ' }],
+            })
+        );
+        assert.strictEqual(snap(w, 'offData')[0].names, 'A B');
+        assert.ok(!rows(w).flat().includes('A B'), 'A B works while off the whole month');
+    });
+
+    await test('importing an off request for an unknown doctor warns', async () => {
+        reset(w);
+        await importJSON(w, shiftConfig({ offData: [{ id: 1, date: '5', names: 'a, B' }] }));
+        const warned = w.toasts.filter((t) => t.isError && /\ba\b/.test(t.msg));
+        assert.strictEqual(warned.length, 1, JSON.stringify(w.toasts));
+    });
+
+    await test('importing off requests without a doctor list warns too', async () => {
+        reset(w, ['A', 'B']);
+        await importJSON(w, { configVersion: 2, offData: [{ id: 1, date: '5', names: 'ZZ, B' }] });
+        assert.strictEqual(snap(w, 'offData')[0].names, 'B');
+        const warned = w.toasts.filter((t) => t.isError && t.msg.includes('ZZ'));
+        assert.strictEqual(warned.length, 1, JSON.stringify(w.toasts));
+    });
+
+    // Night-only month, one doctor a night, then the next month in the same tab
+    const twoMonths = async (gapJan, gapFeb) => {
+        reset(w, ['A', 'B', 'C', 'D', 'E', 'F']);
+        setInput(w, 'chkShiftBased', true);
+        setInput(w, 'chkAllowBlankDays', true);
+        setInput(w, 'inputMorningSlots', '0');
+        setInput(w, 'inputAfternoonSlots', '0');
+        setInput(w, 'inputOffDutyPeriod', String(gapJan));
+        await w.generateSchedule();
+        await settle(w);
+        const jan = rows(w).flat();
+        setInput(w, 'inputMonth', '2');
+        setInput(w, 'inputOffDutyPeriod', String(gapFeb));
+        await w.generateSchedule();
+        await settle(w);
+        const all = [...jan, ...rows(w).flat()];
+        return all.flatMap((doc, i) =>
+            i >= 31 && all.slice(i - gapFeb, i).includes(doc) ? [`${doc} on Feb ${i - 30}`] : []
+        );
+    };
+
+    await test('rest carried from last month covers day 2 onward', async () => {
+        assert.deepStrictEqual(await twoMonths(3, 3), []);
+    });
+
+    await test('rest carried from last month uses the new, longer gap', async () => {
+        assert.deepStrictEqual(await twoMonths(0, 4), []);
+    });
+
+    // 6 nights with a 6-day gap: 5 doctors can cover 5 of them, one each
+    await test('rest carries through a chain of short date ranges', async () => {
+        reset(w, ['A', 'B', 'C', 'D', 'E']);
+        setInput(w, 'chkShiftBased', true);
+        setInput(w, 'chkAllowBlankDays', true);
+        setInput(w, 'inputMorningSlots', '0');
+        setInput(w, 'inputAfternoonSlots', '0');
+        setInput(w, 'inputOffDutyPeriod', '6');
+        setInput(w, 'chkCustomDateRange', true);
+        w.eval('isCustomDateRange = true');
+        const nights = [];
+        for (const [from, to] of [
+            ['2026-01-30', '2026-01-31'],
+            ['2026-02-01', '2026-02-02'],
+            ['2026-02-03', '2026-02-04'],
+        ]) {
+            setInput(w, 'inputStartDate', from);
+            setInput(w, 'inputEndDate', to);
+            await w.generateSchedule();
+            await settle(w);
+            nights.push(...rows(w).flat());
+        }
+        const worked = nights.filter((n) => ['A', 'B', 'C', 'D', 'E'].includes(n));
+        assert.strictEqual(nights.length, 6);
+        assert.strictEqual(new Set(worked).size, worked.length, nights.join(' '));
+        assert.strictEqual(worked.length, 5, nights.join(' '));
+    });
+
+    await test('an extra night doctor gets no morning the next day', async () => {
+        reset(w, ['A', 'B', 'C', 'D', 'E', 'F']);
+        setInput(w, 'chkShiftBased', true);
+        setInput(w, 'chkAllowBlankDays', true);
+        setInput(w, 'inputAfternoonSlots', '0');
+        setInput(w, 'inputNightSlots', '0');
+        setInput(w, 'inputMinNightShifts', '1');
+        setInput(w, 'chkAllowExtraNightDoctor', true);
+        setInput(w, 'inputOffDutyPeriod', '0');
+        await w.generateSchedule();
+        await settle(w);
+        const grid = rows(w);
+        assert.ok(grid.flatMap((r) => r.slice(1)).length >= 6, 'no extra nights were planned');
+        const bad = grid.flatMap((r, i) =>
+            i && grid[i - 1].slice(1).includes(r[0]) ? [i + 1] : []
+        );
+        assert.deepStrictEqual(bad, [], `night then morning on days ${bad}`);
+    });
+
+    await test('a role name is text in the table header', async () => {
+        reset(w, ['A', 'B']);
+        const role = '<b id=probe>R</b>';
+        setInput(w, 'chkRoleBased', true);
+        setInput(w, 'inputDoctorRoles', `A:${role}, B:${role}`);
+        setInput(w, 'inputDefaultRoleSlots', `${role}:1`);
+        await w.generateSchedule();
+        await settle(w);
+        const header = w.document.getElementById('scheduleTableHeader');
+        assert.ok(header.textContent.includes(role), header.textContent);
+        assert.strictEqual(header.querySelector('#probe'), null);
+    });
+
+    // Run in a child process: before the fix these inputs loop forever
+    await test('huge day numbers in a config do not hang the app', async () => {
+        const huge = '9007199254740992';
+        const script = `
+            const { loadApp, reset, setInput, snap } = require(${JSON.stringify(path.join(__dirname, 'domHarness'))});
+            loadApp().then((w) => {
+                reset(w);
+                setInput(w, 'chkUseSpecialRule', true);
+                setInput(w, 'inputSpecialDays', '${huge}');
+                w.eval("extraSlotsData = [{ id: 1, date: '${huge}-${huge}', slots: '1' }]");
+                for (const start of ['${huge}', '-${huge}0']) {
+                    setInput(w, 'inputSpecialStartDay', start);
+                    snap(w, 'parseUIConfig().numDays');
+                }
+                process.exit(0);
+            });`;
+        const code = await new Promise((resolve) =>
+            execFile(process.execPath, ['-e', script], { timeout: 15000 }, (err) =>
+                resolve(err ? err.signal || err.code : 0)
+            )
+        );
+        assert.strictEqual(code, 0);
+    });
+
+    await test('run-roster.js fails on every request it could not honour', async () => {
+        const off = (date, names) => shiftConfig({ offData: [{ id: 1, date, names }] });
+        const cases = {
+            good: [off('5-7', 'A'), 0, 'SELF-CHECK OK'],
+            unknownName: [off('5', 'a'), 1, 'ไม่อยู่ในรายชื่อ'],
+            reversedRange: [off('7-5', 'A'), 1, 'ตรวจวันขอหยุดไม่ได้'],
+            pastMonthEnd: [off('35', 'A'), 1, 'ตรวจวันขอหยุดไม่ได้'],
+            rangePastMonthEnd: [off('25-35', 'A'), 1, 'ตรวจวันขอหยุดไม่ได้'],
+            noNames: [off('5', undefined), 0, 'SELF-CHECK OK'],
+            unknownConflict: [
+                shiftConfig({ inputs: { inputConflicts: 'A-G' } }),
+                1,
+                'ไม่อยู่ในรายชื่อ',
+            ],
+            droppedOverride: [
+                shiftConfig({
+                    offData: [{ id: 1, date: '1', names: 'A' }],
+                    manualOverrides: { 1: { 2: 'A' } },
+                }),
+                0,
+                'manual edit',
+            ],
+        };
+        const results = await Promise.all(Object.values(cases).map(([cfg]) => runRoster(cfg)));
+        Object.entries(cases).forEach(([name, [, code, text]], i) => {
+            assert.strictEqual(results[i].code, code, `${name}: ${results[i].out.slice(-300)}`);
+            assert.ok(results[i].out.includes(text), `${name}: ${results[i].out.slice(-300)}`);
+        });
+    });
+
+    await sleep(0);
+    done();
+})();

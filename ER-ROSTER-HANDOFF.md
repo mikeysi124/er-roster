@@ -5,7 +5,7 @@ Fork ของตัวจัดเวรแพทย์ของ PleumA (client
 - **มี 2 branch** · `rebase/doctor-scheduler` คือฐานใหม่ ต้นทาง `b9543a9` วันที่ 11 พ.ย. 2026 บวก cap เวรดึก เครื่องนี้ checkout อยู่ที่ branch นี้ · `main` คือฐานเดิม v1.8.0 บวก cap เวรดึก ยังไม่ merge
 - บรรทัดรันกับเทสต์ข้างล่างเป็นของฐานใหม่ · ของ fork ทั้งหมดบนฐานใหม่ดูด้วย `git diff upstream/main rebase/doctor-scheduler --stat`
 - รัน: `npm ci` แล้ว `python3 -m http.server 3000 --bind 127.0.0.1` เปิด http://127.0.0.1:3000 · `npm run build` เฉพาะเมื่อเพิ่ม class Tailwind ที่ยังไม่มีใน `dist/output.css`
-- test: `CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm test` 55 suites · ไม่ตั้ง `CHROME_PATH` ชุด E2E ล้มเพราะหา Chrome ที่ path ของ Linux
+- test: `CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" npm test` 55 suites · ไม่ตั้ง `CHROME_PATH` ชุด E2E ล้มเพราะหา Chrome ที่ path ของ Linux · รันขนานได้ไม่เกิน 4 process และเช็ค `ps` ก่อนว่าไม่มี session อื่นรันเทสต์ของ repo นี้อยู่ mike เคาะ 26 ธ.ค. 2026 หลังเครื่องร้อน 87°C [[reference-mac-heat-diagnosis]]
 - จัดเวรไม่เปิดเบราว์เซอร์: `node run-roster.js <config.json>` รันแอปจริงผ่าน `tests/domHarness.js` · config คือไฟล์แบบที่ปุ่มส่งออกการตั้งค่าเขียน ชื่อหมอต้องเป็นรหัส · พิมพ์ตาราง สรุปรายคน ช่องขาดคน กฎที่ผ่อน แล้วตรวจซ้ำเองเรื่องวันขอหยุด ลงซ้ำในวันเดียวกัน ดึกต่อเช้า และ cap เวรดึก · ชื่อที่ไม่อยู่ในรายชื่อกับวันที่ที่อ่านไม่ได้จบด้วย exit 1 · **ไม่เห็นเวรท้ายเดือนก่อน เพราะไฟล์ JSON ไม่เก็บ ต้องตรวจวันพักกับดึกต่อเช้าช่วงต้นเดือนเอง** · ใช้ได้เฉพาะโหมด 3 ผลัด มี role หรือไม่มีก็ได้ วันขอหยุดเป็นเลขวันหรือช่วง
 
 ## กฎเหล็ก

@@ -249,7 +249,7 @@ Whenever the cascade picks a doctor at level 2 or deeper, the candidate records,
 
 These duties feed the rest gap on every day the gap reaches and, on day 1, the holiday-adjacency rule and, in shift mode, the night-to-morning rule; `validateEdits` reads the same record.
 
-`renderCarryNote()` says above the coverage band which days were counted and which doctors have no duty on record, that the roster differs from the ticked one on the days they share, or that it continues from none. A roster left without the tick that ran up to this period is offered with a button (`countPreviousRoster()`), the start-up sample aside.
+`renderCarryNote()` says above the coverage band which days were counted and which doctors have no duty on record, that the roster differs from the ticked one on the days they share, or that it continues from none. A roster left without the tick that ran up to this period is offered with a button (`countPreviousRoster()`), the start-up sample aside. The button puts its days before this period on record, except those a ticked roster already has.
 
 Known limits: the exported config holds neither the tick nor the record, so a roster that counted earlier duties comes back different when it is imported on a fresh page. Duties after the period are not looked at, so remaking the end of a month does not see a next month that is already final.
 

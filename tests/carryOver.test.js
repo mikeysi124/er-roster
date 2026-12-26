@@ -247,11 +247,11 @@ const { loadApp, reset, settle, setInput, snap, importJSON } = require('./domHar
         assert.deepStrictEqual(restBroken(dec, rows().map(names), 3), []);
         assert.match(
             note().textContent,
-            /26\/12\/2026 to 31\/12\/2026.*\n.*not on that roster: F$/m
+            /26\/12\/2026 to 31\/12\/2026.*\n.*no earlier duty on a ticked roster: F$/m
         );
         await change('chkContinueRoster', true); // F is on January now, but still not on December
         await w.generateSchedule();
-        assert.match(note().textContent, /not on that roster: F$/m);
+        assert.match(note().textContent, /no earlier duty on a ticked roster: F$/m);
         await change('chkContinueRoster', false);
         w.removeDoctor(['A', 'B', 'C', 'D', 'E'].findIndex((d) => d !== last));
         await settle(w);
@@ -395,6 +395,56 @@ const { loadApp, reset, settle, setInput, snap, importJSON } = require('./domHar
         await w.countPreviousRoster();
         assert.deepStrictEqual(told(), lastSix(dec, 29));
         assert.deepStrictEqual(restBroken(dec.slice(0, 29), rows().map(names), 6), []);
+        // The 30th and 31st are being redone: the old ones must not become real with the rest
+        assert.deepStrictEqual(Object.keys(snap(w, 'globalResult.config.realDays')).slice(-2), [
+            '2026-12-28',
+            '2026-12-29',
+        ]);
+    });
+
+    await test('counting a left-out roster later adds only the days no ticked one has', async () => {
+        setInput(w, 'inputStartDate', '');
+        setInput(w, 'inputEndDate', '');
+        const dec = await december(EIGHT, 6, false);
+        await range('2026-12-28', '2026-12-29');
+        const middle = rows().map(names);
+        assert.notDeepStrictEqual(middle, dec.slice(27, 29));
+        await change('chkContinueRoster', true);
+        await change('chkCustomDateRange', false); // the whole of December again, still not ticked
+        await january();
+        assert.deepStrictEqual(told(), lastSix([...dec.slice(0, 27), ...middle], 29).slice(4));
+        assert.match(
+            note().textContent,
+            /does not count the duties of 26\/12\/2026 to 31\/12\/2026 except 28\/12\/2026, 29\/12\/2026/
+        );
+        await w.countPreviousRoster();
+        const all = [...dec.slice(0, 27), ...middle, ...dec.slice(29)];
+        assert.deepStrictEqual(told(), lastSix(all));
+        assert.deepStrictEqual(restBroken(all, rows().map(names), 6), []);
+        assert.ok(!shown(button()));
+    });
+
+    await test('days missing between two ticked rosters are named', async () => {
+        setInput(w, 'inputStartDate', '');
+        setInput(w, 'inputEndDate', '');
+        await december(EIGHT, 6, false);
+        await range('2026-12-26', '2026-12-27');
+        await change('chkContinueRoster', true);
+        await change('inputEndDate', '2026-12-31');
+        await change('inputStartDate', '2026-12-30');
+        await change('chkContinueRoster', true);
+        await change('inputEndDate', '2027-01-31');
+        await change('inputStartDate', '2027-01-01');
+        assert.deepStrictEqual(
+            told().map((s) => s.slice(8, 10)),
+            ['26', '27', '30', '31']
+        );
+        assert.match(
+            note().textContent,
+            /counts the duties of 26\/12\/2026 to 31\/12\/2026 except 28\/12\/2026, 29\/12\/2026 from/
+        );
+        // Four of the eight had no duty on those days
+        assert.match(note().textContent, /no earlier duty on a ticked roster: \w, \w, \w, \w$/m);
     });
 
     await test('moving the first redone day back still counts the days before it', async () => {
@@ -436,7 +486,7 @@ const { loadApp, reset, settle, setInput, snap, importJSON } = require('./domHar
         assert.ok(told().includes(`2026-12-29 ${away}`), told().join());
         assert.deepStrictEqual(told(), lastSix(all));
         assert.deepStrictEqual(restBroken(all, rows().map(names), 6), []);
-        assert.ok(!note().textContent.includes('not on that roster'));
+        assert.ok(!note().textContent.includes('no earlier duty'));
     });
 
     await test('the tick is about the roster on screen, so a config file neither stores nor sets it', async () => {

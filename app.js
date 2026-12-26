@@ -1202,10 +1202,13 @@ function dutiesByDay({ schedule, dates, config: c, doctors: docs }) {
 }
 const sameDuties = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-// What `days` holds of the 6 days before `start`, by doctor, so the period that starts there can honour
-// rest and night->morning. 6 is the longest rest gap the UI allows
+// The 6 days before `start`: the longest rest gap the UI allows
+const daysBefore = (start) => [6, 5, 4, 3, 2, 1].map((n) => addDays(start, -n));
+
+// What `days` holds of the days before `start`, by doctor, so the period that starts there can honour
+// rest and night->morning
 function buildCarryOver(days, start) {
-    const dates = [6, 5, 4, 3, 2, 1].map((n) => addDays(start, -n)).filter((day) => days[day]);
+    const dates = daysBefore(start).filter((day) => days[day]);
     if (dates.length === 0) return null;
     const dutiesByDoctor = Object.create(null); // in a plain object a doctor named __proto__ gets no key
     for (const date of dates) {
@@ -1213,7 +1216,7 @@ function buildCarryOver(days, start) {
             dutiesByDoctor[name] = [...(dutiesByDoctor[name] || []), { date, ...duty }];
         }
     }
-    return { dutiesByDoctor, from: dates[0], to: dates[dates.length - 1] };
+    return { dutiesByDoctor, dates };
 }
 
 function parseUIConfig() {
@@ -4483,11 +4486,19 @@ function renderCarryNote() {
     const ticked = document.getElementById('chkContinueRoster').checked;
     const t = translations[currentLang];
     const day = (iso) => formatShortDate(1, 0, 0, currentLang, [parseISODate(iso)]);
-    const dated = (s, c) => s.replace('{from}', day(c.from)).replace('{to}', day(c.to));
+    // Days can be missing in between, when only parts of a month were ticked
+    const dated = (s, dates) => {
+        const [from, to] = [dates[0], dates[dates.length - 1]];
+        const missing = daysBefore(periodStart).filter(
+            (d) => d > from && d < to && !dates.includes(d)
+        );
+        const except = missing.length > 0 ? ` ${t.carryExcept} ${missing.map(day).join(', ')}` : '';
+        return s.replace('{from}', day(from)).replace('{to}', day(to) + except);
+    };
     const real = Object.keys(realDays);
     const text = [];
     if (carryOver) {
-        text.push(dated(t.carryCounted, carryOver));
+        text.push(dated(t.carryCounted, carryOver.dates));
         const known = real
             .filter((d) => d < periodStart)
             .flatMap((d) => realDays[d].map((duty) => duty.name));
@@ -4495,9 +4506,8 @@ function renderCarryNote() {
         if (strangers.length > 0) text.push(`${t.carryStrangers} ${strangers.join(', ')}`);
     }
 
-    const left =
-        offered && !realDays[addDays(periodStart, -1)] && buildCarryOver(offered, periodStart);
-    const skipped = !!left && docs.some((d) => left.dutiesByDoctor[d]);
+    const left = offered ? daysBefore(periodStart).filter((d) => offered[d] && !realDays[d]) : [];
+    const skipped = left.some((d) => offered[d].some((duty) => docs.includes(duty.name)));
     if (skipped) text.push(dated(t.carrySkipped, left));
 
     if (real.length > 0 && !ticked) {
@@ -4511,9 +4521,11 @@ function renderCarryNote() {
     el.classList[text.length > 0 ? 'remove' : 'add']('hidden');
 }
 
-// The roster that was left out is real after all
+// The roster that was left out is real after all, up to this period and where no ticked one has the day
 window.countPreviousRoster = function () {
-    Object.assign(globalResult.config.realDays, globalResult.config.offered);
+    const { offered, realDays, periodStart } = globalResult.config;
+    for (const day in offered)
+        if (day < periodStart && !realDays[day]) realDays[day] = offered[day];
     return generateSchedule();
 };
 

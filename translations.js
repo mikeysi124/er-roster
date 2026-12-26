@@ -102,7 +102,8 @@ const translations = {
         continueRosterDesc:
             'ติ๊กเมื่อตารางบนจอใช้จริงแล้ว ตารางถัดไปจะนับเวรช่วงท้ายต่อให้แพทย์ที่ชื่อตรงกัน ขึ้นตารางใหม่เมื่อไรต้องติ๊กใหม่',
         carryCounted: 'ตารางนี้นับเวรของตารางที่ติ๊กไว้แล้ว ตั้งแต่ {from} ถึง {to}',
-        carryStrangers: 'แพทย์ที่ไม่มีชื่อในตารางนั้น:',
+        carryExcept: 'ยกเว้น',
+        carryStrangers: 'แพทย์ที่ไม่มีเวรก่อนหน้านี้ในตารางที่ติ๊กไว้:',
         carrySkipped: 'ตารางนี้ไม่ได้นับเวรของตารางก่อนหน้า ตั้งแต่ {from} ถึง {to}',
         carryCountBtn: 'นับเวรเหล่านี้ด้วย',
         carryDiffers: 'วันที่ซ้อนกันไม่ตรงกับตารางที่ติ๊กไว้ ถ้าจะใช้ใบนี้แทนให้ติ๊กใหม่',
@@ -357,7 +358,8 @@ const translations = {
         continueRosterDesc:
             'Tick it once the roster on screen is final. The next one then counts its last duties for doctors with the same name. Every new roster needs its own tick.',
         carryCounted: 'This roster counts the duties of {from} to {to} from the ticked one.',
-        carryStrangers: 'Doctors not on that roster:',
+        carryExcept: 'except',
+        carryStrangers: 'Doctors with no earlier duty on a ticked roster:',
         carrySkipped:
             'This roster does not count the duties of {from} to {to} from the previous one.',
         carryCountBtn: 'Count them',

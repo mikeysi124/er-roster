@@ -329,9 +329,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (yearInput) {
         yearInput.addEventListener('change', () => generateSchedule());
     }
-    document
-        .getElementById('chkContinueRoster')
-        ?.addEventListener('change', () => generateSchedule());
+    document.getElementById('chkContinueRoster')?.addEventListener('change', (e) => {
+        if (!globalResult) return;
+        // Unticked: these days are not real after all
+        if (!e.target.checked)
+            for (const day in dutiesByDay(globalResult)) delete globalResult.config.realDays[day];
+        renderCarryNote();
+    });
     const specialHolsInput = document.getElementById('inputSpecialHols');
     if (specialHolsInput) {
         specialHolsInput.addEventListener('change', () => generateSchedule());
@@ -1178,35 +1182,38 @@ const addDays = (iso, n) => {
     return isoLocal(d);
 };
 
-// The duties of the committed result in the days up to `last` (its own last day unless given), so the
-// period that starts the day after can honour rest and night->morning
-function buildCarryOver(result, last = isoLocal(result.dates[result.dates.length - 1])) {
-    const { schedule, dates, config: c, doctors: docs } = result;
-    const keep = 6; // the longest rest gap the UI allows: the next period may set a longer one
-    const inReach = (date) => date <= last && dayDiff(date, last) < keep;
+// Who works each day of a result: { '2026-12-31': [{ name, type: 'night' | 'duty', holiday }] }
+function dutiesByDay({ schedule, dates, config: c, doctors: docs }) {
+    return Object.fromEntries(
+        schedule.map((row, i) => [
+            isoLocal(dates[i]),
+            row.selectedDocs
+                .map((s, idx) => ({
+                    name: s && s.name,
+                    type:
+                        c.isShiftBased && idx >= c.morningSlots + c.afternoonSlots
+                            ? 'night'
+                            : 'duty',
+                    holiday: c.holidaySet.has(i + 1),
+                }))
+                .filter((duty) => docs.includes(duty.name)),
+        ])
+    );
+}
+const sameDuties = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// What `days` holds of the 6 days before `start`, by doctor, so the period that starts there can honour
+// rest and night->morning. 6 is the longest rest gap the UI allows
+function buildCarryOver(days, start) {
+    const dates = [6, 5, 4, 3, 2, 1].map((n) => addDays(start, -n)).filter((day) => days[day]);
+    if (dates.length === 0) return null;
     const dutiesByDoctor = Object.create(null); // in a plain object a doctor named __proto__ gets no key
-    docs.forEach((d) => (dutiesByDoctor[d] = []));
-    // A period shorter than that also hands on what it was given, even for a doctor no longer on the list
-    Object.entries(c.carryOver?.dutiesByDoctor || {}).forEach(([d, duties]) => {
-        const near = duties.filter((duty) => inReach(duty.date));
-        if (near.length) dutiesByDoctor[d] = near;
-    });
-    schedule.forEach((row, i) => {
-        const date = isoLocal(dates[i]);
-        if (!inReach(date)) return;
-        row.selectedDocs.forEach((s, idx) => {
-            const name = s && s.name;
-            if (!dutiesByDoctor[name]) return;
-            const night = c.isShiftBased && idx >= c.morningSlots + c.afternoonSlots;
-            dutiesByDoctor[name].push({
-                date,
-                type: night ? 'night' : 'duty',
-                holiday: c.holidaySet.has(i + 1),
-            });
-        });
-    });
-    const from = [c.carryOver?.from ?? isoLocal(dates[0]), addDays(last, 1 - keep)].sort()[1];
-    return { dutiesByDoctor, from, to: last };
+    for (const date of dates) {
+        for (const { name, ...duty } of days[date]) {
+            dutiesByDoctor[name] = [...(dutiesByDoctor[name] || []), { date, ...duty }];
+        }
+    }
+    return { dutiesByDoctor, from: dates[0], to: dates[dates.length - 1] };
 }
 
 function parseUIConfig() {
@@ -1737,44 +1744,40 @@ function parseUIConfig() {
         }
     }
 
-    // Carry over from the rosters shown so far, manual edits included, by doctor name. Only the user
-    // knows which of them are real: the page opens on a sample, and every changed setting makes a
-    // roster too. So one counts only if the box was ticked while it was open.
-    // Each stays on record under its last day: month and year change one at a time, so a roster for
-    // some other month can come between two neighbours.
+    // Carry over from the rosters the user ticked as real, manual edits included, by date and doctor name.
+    // Only the user knows which those are: the page opens on a sample, and every changed field makes a
+    // roster too, often one nobody asked for (typing 29 into a date field passes through day 2).
     const prev = globalResult;
     const periodStart = scheduleDates[0] ? isoLocal(scheduleDates[0]) : null;
-    const continueRoster = document.getElementById('chkContinueRoster')?.checked || false;
-    const carryByLastDay = { ...prev?.config?.carryByLastDay };
-    let handedOn = null;
+    const realDays = { ...prev?.config?.realDays };
+    const shownByLastDay = { ...prev?.config?.shownByLastDay };
+    let offered = null;
     // A partial result (no config/dates/doctors) has nothing to carry; never let it throw here.
     if (
+        periodStart &&
         prev &&
         prev.config &&
         Array.isArray(prev.doctors) &&
         Array.isArray(prev.dates) &&
         prev.dates.length > 0
     ) {
-        const handOn = (last) => ({ ...buildCarryOver(prev, last), confirmed: continueRoster });
-        const first = isoLocal(prev.dates[0]);
-        const last = isoLocal(prev.dates[prev.dates.length - 1]);
+        const days = dutiesByDay(prev);
+        if (document.getElementById('chkContinueRoster')?.checked) Object.assign(realDays, days);
+        // The note offers a roster left without the tick if it ran up to this period, the start-up
+        // sample aside. By last day, as month and year change one at a time and make one in between
         const dayBefore = addDays(periodStart, -1);
-        carryByLastDay[last] = handOn(last);
-        // shortcut: a roster that ended the day before wins over an open one that runs past it, as moving
-        // a custom range on passes through such a one. Ask the user if both are ever real
-        if (carryByLastDay[dayBefore]) handedOn = carryByLastDay[dayBefore];
-        // The last days of the open roster are being redone: its earlier days count
-        else if (first < periodStart && periodStart <= last) handedOn = handOn(dayBefore);
-        // Same first day as the open roster: what that one was given still holds
-        else if (first === periodStart) handedOn = prev.config.handedOn || null;
+        if (!prev.sample) shownByLastDay[isoLocal(prev.dates[prev.dates.length - 1])] = days;
+        if (shownByLastDay[dayBefore]) offered = shownByLastDay[dayBefore];
+        else if (isoLocal(prev.dates[0]) === periodStart) offered = prev.config.offered;
+        else if (days[dayBefore] && !prev.sample) offered = days;
     }
-    const carryOver = continueRoster && handedOn?.confirmed ? handedOn : null;
+    const carryOver = periodStart && buildCarryOver(realDays, periodStart);
 
     const configObj = {
         carryOver,
-        handedOn,
-        continueRoster,
-        carryByLastDay,
+        realDays,
+        shownByLastDay,
+        offered,
         periodStart,
         year,
         month,
@@ -3119,6 +3122,7 @@ async function runScheduleOnce() {
 
         const key = periodKey();
 
+        const sample = isInitialLoad;
         isInitialLoad = false;
         isCalculating = true;
 
@@ -3146,6 +3150,7 @@ async function runScheduleOnce() {
             doctors: doctors.slice(),
             periodKey: key,
             config,
+            sample,
         };
         await new Promise((resolve) => setTimeout(resolve, 50));
 
@@ -3294,7 +3299,12 @@ async function runScheduleOnce() {
 
         // Apply manual overrides saved previously
         const droppedOverrides = applyManualOverrides(config);
-        globalResult.carryOver = buildCarryOver(globalResult);
+        // The tick speaks for one roster: it stays only if this one is, day for day, the one on record
+        const tick = document.getElementById('chkContinueRoster');
+        if (tick)
+            tick.checked = Object.entries(dutiesByDay(globalResult)).every(([day, duties]) =>
+                sameDuties(duties, config.realDays[day])
+            );
 
         renderResults();
         updateStatsDashboard();
@@ -4463,31 +4473,47 @@ function renderRelaxations() {
     el.innerHTML = `<p class="font-semibold">${esc(t.relaxTitle)} (${rel.length})</p><p class="mt-1 text-ink-2 dark:text-slate-400">${esc(t.relaxHint)}</p><ul class="mt-2 list-disc pl-5 space-y-0.5">${lines.join('')}</ul>`;
 }
 
-// Says which duties of the previous roster this one counted or left out, so a rest rule that stops at
-// the first day never does so in silence
+// Says which earlier duties this roster counted or left out, so a rest rule that stops at the first day
+// never does so in silence
 function renderCarryNote() {
     const el = document.getElementById('carryNote');
     if (!el) return;
-    const { carryOver, handedOn, continueRoster } = globalResult?.config || {};
-    const duties = handedOn?.dutiesByDoctor || {};
-    const skipped = !carryOver && globalResult.doctors.some((d) => duties[d]?.length);
-    const strangers = globalResult.doctors.filter((d) => !duties[d]);
+    const { carryOver, realDays = {}, offered, periodStart } = globalResult.config || {};
+    const docs = globalResult.doctors;
+    const ticked = document.getElementById('chkContinueRoster').checked;
     const t = translations[currentLang];
     const day = (iso) => formatShortDate(1, 0, 0, currentLang, [parseISODate(iso)]);
-    const dated = (s) => s.replace('{from}', day(handedOn.from)).replace('{to}', day(handedOn.to));
-    let text = continueRoster ? t.carryNone : '';
-    if (skipped) text = dated(t.carrySkipped);
-    if (carryOver) text = dated(t.carryCounted);
-    if (carryOver && strangers.length) text += ` ${t.carryStrangers} ${strangers.join(', ')}`;
-    document.getElementById('carryNoteText').textContent = text;
+    const dated = (s, c) => s.replace('{from}', day(c.from)).replace('{to}', day(c.to));
+    const real = Object.keys(realDays);
+    const text = [];
+    if (carryOver) {
+        text.push(dated(t.carryCounted, carryOver));
+        const known = real
+            .filter((d) => d < periodStart)
+            .flatMap((d) => realDays[d].map((duty) => duty.name));
+        const strangers = docs.filter((d) => !known.includes(d));
+        if (strangers.length > 0) text.push(`${t.carryStrangers} ${strangers.join(', ')}`);
+    }
+
+    const left =
+        offered && !realDays[addDays(periodStart, -1)] && buildCarryOver(offered, periodStart);
+    const skipped = !!left && docs.some((d) => left.dutiesByDoctor[d]);
+    if (skipped) text.push(dated(t.carrySkipped, left));
+
+    if (real.length > 0 && !ticked) {
+        const days = dutiesByDay(globalResult);
+        if (real.some((d) => days[d] && !sameDuties(days[d], realDays[d])))
+            text.push(t.carryDiffers);
+        else if (text.length === 0) text.push(t.carryNone);
+    }
+    document.getElementById('carryNoteText').textContent = text.join('\n');
     document.getElementById('btnCountCarry').classList[skipped ? 'remove' : 'add']('hidden');
-    el.classList[text ? 'remove' : 'add']('hidden');
+    el.classList[text.length > 0 ? 'remove' : 'add']('hidden');
 }
 
-// The roster that was left out is real after all: the box was not ticked while it was open
+// The roster that was left out is real after all
 window.countPreviousRoster = function () {
-    globalResult.config.handedOn.confirmed = true;
-    document.getElementById('chkContinueRoster').checked = true;
+    Object.assign(globalResult.config.realDays, globalResult.config.offered);
     return generateSchedule();
 };
 

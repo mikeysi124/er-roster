@@ -91,10 +91,10 @@ const runRoster = (cfg) =>
         setInput(w, 'inputMorningSlots', '0');
         setInput(w, 'inputAfternoonSlots', '0');
         setInput(w, 'inputOffDutyPeriod', String(gapJan));
-        setInput(w, 'chkContinueRoster', true);
         await w.generateSchedule();
         await settle(w);
         const jan = rows(w).flat();
+        setInput(w, 'chkContinueRoster', true);
         setInput(w, 'inputMonth', '2');
         setInput(w, 'inputOffDutyPeriod', String(gapFeb));
         await w.generateSchedule();
@@ -121,7 +121,6 @@ const runRoster = (cfg) =>
         setInput(w, 'inputMorningSlots', '0');
         setInput(w, 'inputAfternoonSlots', '0');
         setInput(w, 'inputOffDutyPeriod', '6');
-        setInput(w, 'chkContinueRoster', true);
         setInput(w, 'chkCustomDateRange', true);
         w.eval('isCustomDateRange = true');
         const nights = [];
@@ -135,6 +134,7 @@ const runRoster = (cfg) =>
             await w.generateSchedule();
             await settle(w);
             nights.push(...rows(w).flat());
+            setInput(w, 'chkContinueRoster', true);
         }
         const worked = nights.filter((n) => ['A', 'B', 'C', 'D', 'E'].includes(n));
         assert.strictEqual(nights.length, 6);

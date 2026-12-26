@@ -63,7 +63,6 @@ function apply(w, c) {
         lockConditionType: 'firstNDays',
         inputSpecialStartDay: '1',
         inputSpecialDays: String(c.lockTo),
-        chkContinueRoster: true,
     }).forEach(([id, v]) => setInput(w, id, v));
 }
 
@@ -203,6 +202,7 @@ function judge(c, before, { rows, relaxations }) {
                 // One field at a time, the way the page works
                 const steps = [['inputMonth', (c.month % 12) + 1]];
                 if (c.month === 12) steps[c.yearFirst ? 'unshift' : 'push'](['inputYear', 2027]);
+                setInput(w, 'chkContinueRoster', true);
                 const last = steps.pop();
                 for (const [id, value] of steps) await change(id, value);
                 const c2 = nextMonth(w, c, n);

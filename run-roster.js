@@ -1,7 +1,9 @@
 // er-roster fork: build a roster from a config file without opening a browser.
 //   node run-roster.js <config.json>
-// The config is the file the app's "Export Config" button writes. Doctor names in it must be
-// codes (A, B, C), never real names: whatever runs this script reads the names it prints.
+// The config is the file the app's "Export Config" button writes. Doctor names in it, realDays
+// included, must be codes (A, B, C), never real names: whatever runs this script reads what it prints.
+// realDays holds the duties of the 6 days before the first one: { "2026-12-31": [{ "name": "A",
+// "type": "night" or "duty", "holiday": false }] }. The rest and night-to-morning rules count them.
 // Runs the real app through tests/domHarness.js, prints the table and re-checks on its own:
 // off requests, one duty a day, no morning after a night, the night cap.
 // shortcut: 3-shift mode and off dates as day numbers or ranges only, extend for dd/mm/yyyy
@@ -69,7 +71,9 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
             .forEach((n) => known(n.trim(), 'เวรล็อกคิว'));
     if (rc.roleBased) console.log('บทบาท', w.document.getElementById('inputDoctorRoles').value);
     let shortage = 0;
-    let lastNight = [];
+    // Who had the night before the first day, when the file holds it
+    const eve = rc.realDays[w.eval('addDays(globalResult.config.periodStart, -1)')] || [];
+    let lastNight = eve.filter((d) => d.type === 'night').map((d) => d.name);
     console.log('วัน | เช้า | บ่าย | ดึก');
     for (const row of g.schedule) {
         const names = row.selectedDocs.map(name);
@@ -79,7 +83,7 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
             if (n !== 'ขาด' && n !== '-' && names.indexOf(n) !== i)
                 bad.push(`${n} ซ้ำ 2 กะวันที่ ${row.day}`);
             if (i < cut[0] && n !== 'ขาด' && n !== '-' && lastNight.includes(n))
-                bad.push(`${n} ดึกวันที่ ${row.day - 1} ต่อเช้าวันที่ ${row.day}`);
+                bad.push(`${n} ลงดึกต่อเช้าวันที่ ${row.day}`);
         });
         lastNight = names.slice(cut[1]);
         const part = (a, b) => names.slice(a, b).join(' ') || '-';
@@ -98,7 +102,11 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
         `\nช่องขาดคน ${shortage} · กฎที่ผ่อน ${g.relaxations.length} · Allow Blank Days ${rc.allowBlankDays}`
     );
     if (g.relaxations.length) console.log(JSON.stringify(g.relaxations, null, 1));
-    console.log('ไม่ได้ดูเวรท้ายเดือนก่อน ต้องตรวจวันพักกับดึกต่อเช้าช่วงต้นเดือนเอง');
+    w.eval("currentLang = 'th'; renderCarryNote()"); // the app's own words on the days before
+    const note = w.document.getElementById('carryNoteText').textContent;
+    if (note) console.log(note);
+    if (!rc.carryOver)
+        console.log('ไม่ได้ดูเวรท้ายเดือนก่อน ต้องตรวจวันพักกับดึกต่อเช้าช่วงต้นเดือนเอง');
     console.log(bad.length ? 'SELF-CHECK FAIL\n' + bad.join('\n') : 'SELF-CHECK OK');
     process.exit(bad.length ? 1 : 0);
 })();

@@ -17,6 +17,8 @@ let manualOverrides = {};
 let overridesPeriod = null;
 // Overrides from an imported file: adopted into manualOverrides only when a run commits
 let pendingOverrides = null;
+// Its realDays, the duties its roster counted before the first day: adopted on the same commit
+let pendingDays = null;
 // Deterministic PRNG (mulberry32) so identical inputs produce the same roster.
 function mulberry32(seed) {
     let a = seed >>> 0;
@@ -1201,6 +1203,22 @@ function dutiesByDay({ schedule, dates, config: c, doctors: docs }) {
     );
 }
 const sameDuties = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// A partial result (no config/dates/doctors) has nothing to carry; never let it throw
+const isWhole = (r) =>
+    r?.config && Array.isArray(r.doctors) && Array.isArray(r.dates) && r.dates.length > 0;
+
+// Every day ticked as real, for the next run: the record, the roster on screen while it is ticked, and
+// over both what an imported file says of its own days (null: its roster did not count that one)
+function tickedDays() {
+    const days = { ...globalResult?.config?.realDays };
+    if (isWhole(globalResult) && document.getElementById('chkContinueRoster')?.checked)
+        Object.assign(days, dutiesByDay(globalResult));
+    for (const day in pendingDays) {
+        if (pendingDays[day]) days[day] = pendingDays[day];
+        else delete days[day];
+    }
+    return days;
+}
 
 // The 6 days before `start`: the longest rest gap the UI allows
 const daysBefore = (start) => [6, 5, 4, 3, 2, 1].map((n) => addDays(start, -n));
@@ -1217,6 +1235,20 @@ function buildCarryOver(days, start) {
         }
     }
     return { dutiesByDoctor, dates };
+}
+
+// For a saved file: the 6 days before the period in the inputs, null where the next run would count
+// nothing. Read from the inputs, as the roster on screen is an older one while a run goes on or after
+// one was refused.
+function daysForFile() {
+    const value = (id) => document.getElementById(id)?.value;
+    const year = parseInt(value('inputYear'));
+    const start = isCustomDateRange
+        ? parseISODate(value('inputStartDate'))
+        : new Date(year > 2500 ? year - 543 : year, parseInt(value('inputMonth')) - 1, 1);
+    if (isNaN(start)) return undefined; // no period filled in
+    const days = tickedDays();
+    return Object.fromEntries(daysBefore(isoLocal(start)).map((day) => [day, days[day] || null]));
 }
 
 function parseUIConfig() {
@@ -1752,20 +1784,11 @@ function parseUIConfig() {
     // roster too, often one nobody asked for (typing 29 into a date field passes through day 2).
     const prev = globalResult;
     const periodStart = scheduleDates[0] ? isoLocal(scheduleDates[0]) : null;
-    const realDays = { ...prev?.config?.realDays };
+    const realDays = tickedDays();
     const shownByLastDay = { ...prev?.config?.shownByLastDay };
     let offered = null;
-    // A partial result (no config/dates/doctors) has nothing to carry; never let it throw here.
-    if (
-        periodStart &&
-        prev &&
-        prev.config &&
-        Array.isArray(prev.doctors) &&
-        Array.isArray(prev.dates) &&
-        prev.dates.length > 0
-    ) {
+    if (periodStart && isWhole(prev)) {
         const days = dutiesByDay(prev);
-        if (document.getElementById('chkContinueRoster')?.checked) Object.assign(realDays, days);
         // The note offers a roster left without the tick if it ran up to this period, the start-up
         // sample aside. By last day, as month and year change one at a time and make one in between
         const dayBefore = addDays(periodStart, -1);
@@ -3297,6 +3320,7 @@ async function runScheduleOnce() {
             undoStack.length = 0;
         }
         pendingOverrides = null;
+        pendingDays = null;
         overridesPeriod = key;
         pruneOverrides(globalResult.doctors);
 
@@ -4499,11 +4523,12 @@ function renderCarryNote() {
     const text = [];
     if (carryOver) {
         text.push(dated(t.carryCounted, carryOver.dates));
-        const known = real
-            .filter((d) => d < periodStart)
-            .flatMap((d) => realDays[d].map((duty) => duty.name));
+        const before = real.filter((d) => d < periodStart);
+        const known = before.flatMap((d) => realDays[d].map((duty) => duty.name));
         const strangers = docs.filter((d) => !known.includes(d));
-        if (strangers.length > 0) text.push(`${t.carryStrangers} ${strangers.join(', ')}`);
+        // With nothing on record before the days just named, as after an import, say no more than that
+        const label = before.length > carryOver.dates.length ? t.carryStrangers : t.carryIdle;
+        if (strangers.length > 0) text.push(`${label} ${strangers.join(', ')}`);
     }
 
     const left = offered ? daysBefore(periodStart).filter((d) => offered[d] && !realDays[d]) : [];
@@ -5594,6 +5619,7 @@ function getCurrentConfig() {
         extraSlotsData: extraSlotsData,
         configVersion: 2,
         manualOverrides: manualOverrides,
+        realDays: daysForFile(),
         quota: quota,
         inputs: {
             inputMonth: document.getElementById('inputMonth')?.value || '',
@@ -5661,7 +5687,7 @@ function sanitizeConfig(raw) {
         if (raw[key] != null && !Array.isArray(raw[key]))
             return { ok: false, error: `${key} must be an array` };
     }
-    for (const key of ['manualOverrides', 'inputs', 'checkboxes']) {
+    for (const key of ['manualOverrides', 'inputs', 'checkboxes', 'realDays']) {
         if (raw[key] != null && !isObj(raw[key]))
             return { ok: false, error: `${key} must be an object` };
     }
@@ -5747,6 +5773,27 @@ function sanitizeConfig(raw) {
             if (Object.keys(kept).length > 0) config.manualOverrides[day] = kept;
         });
     }
+    if (raw.realDays != null) {
+        // Dropping an unreadable day or duty would lift a rest rule without a word: refuse the file
+        const readable = (d) =>
+            isObj(d) &&
+            sanitizeName(scalar(d.name)) &&
+            ['night', 'duty'].includes(d.type) &&
+            typeof d.holiday === 'boolean';
+        config.realDays = {};
+        for (const [day, duties] of Object.entries(raw.realDays)) {
+            const ok = duties === null || (Array.isArray(duties) && duties.every(readable));
+            if (!ok || isoLocal(parseISODate(day)) !== day)
+                return { ok: false, error: `realDays is unreadable at ${day}` };
+            config.realDays[day] =
+                duties &&
+                duties.map((d) => ({
+                    name: sanitizeName(d.name),
+                    type: d.type,
+                    holiday: d.holiday,
+                }));
+        }
+    }
     for (const key of ['quota', 'roleQuota']) {
         if (raw[key] == null) continue;
         // Keys are role or doctor names; keep only finite numbers
@@ -5769,6 +5816,7 @@ function applyConfig(config) {
     if (config.offData) offData = config.offData;
     if (config.extraSlotsData) extraSlotsData = config.extraSlotsData;
     pendingOverrides = config.manualOverrides || {}; // adopted, with an undo reset, on commit
+    pendingDays = config.realDays || null; // an older file has none: this page's record stays
 
     if (config.quota) {
         quota = config.quota;
@@ -5933,6 +5981,7 @@ window.importConfigJSON = function (event) {
     reader.onload = async function (e) {
         const snapshot = JSON.parse(JSON.stringify(getCurrentConfig()));
         const savedPending = pendingOverrides;
+        const savedDays = pendingDays;
         let applied = false;
         let unknownOff = [];
         try {
@@ -5955,7 +6004,8 @@ window.importConfigJSON = function (event) {
                 } catch (restoreError) {
                     console.error('Rollback failed:', restoreError);
                 }
-                pendingOverrides = savedPending; // applyConfig set it
+                pendingOverrides = savedPending; // applyConfig set both
+                pendingDays = savedDays;
                 throw error;
             }
 

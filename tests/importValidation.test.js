@@ -9,13 +9,22 @@ const { loadApp, reset, settle, snap, importJSON, runner } = require('./domHarne
     const errors = () => w.toasts.filter((t) => t.isError).map((t) => t.msg);
     const rejectedMsg = () => w.eval('translations.en.importInvalid');
 
-    await test('a wrong container type is rejected and nothing changes', async () => {
+    await test('a value of the wrong type is rejected and nothing changes', async () => {
         const bad = [
             { doctors: 'X' },
             { offData: {} },
             { extraSlotsData: 5 },
             { manualOverrides: [] },
             { inputs: 'x' },
+            // A day or duty the app cannot read would lift a rest rule without a word
+            { realDays: [] },
+            { realDays: { '31/12/2026': [] } },
+            { realDays: { '2026-02-30': [] } },
+            { realDays: { '2026-12-31': {} } },
+            { realDays: { '2026-12-31': ['A'] } },
+            { realDays: { '2026-12-31': [{ type: 'night', holiday: false }] } },
+            { realDays: { '2026-12-31': [{ name: 'A', type: 'Night', holiday: false }] } },
+            { realDays: { '2026-12-31': [{ name: 'A', type: 'night' }] } },
             [],
             null,
             7,
@@ -184,17 +193,22 @@ const { loadApp, reset, settle, snap, importJSON, runner } = require('./domHarne
         };
         const realErr = console.error;
         console.error = () => {};
+        const run = w.generateSchedule;
+        w.generateSchedule = () => {}; // a commit would clear what the file left pending
         w.toasts.length = 0;
         try {
             await importJSON(w, {
                 doctors: ['X', 'Y', 'Z'],
                 inputs: { inputDefaultSlots: '1' },
                 checkboxes: { chkAllowBlankDays: false },
+                realDays: { '2025-12-31': [{ name: 'A', type: 'duty', holiday: false }] },
             });
         } finally {
             console.error = realErr;
             w.renderExtraSlots = real;
+            w.generateSchedule = run;
         }
+        assert.strictEqual(snap(w, 'pendingDays'), null, 'the failed file still counts');
         assert.deepStrictEqual(state(), before.state);
         assert.strictEqual(d.getElementById('inputDefaultSlots').value, before.slots);
         assert.strictEqual(d.getElementById('chkAllowBlankDays').checked, before.blank);
@@ -249,6 +263,21 @@ const { loadApp, reset, settle, snap, importJSON, runner } = require('./domHarne
             [...sel.options].some((o) => o.value === 'R 3 x'),
             'cleaned role missing'
         );
+    });
+
+    await test('names in the days before the period are cleaned like the doctor list', () => {
+        const duty = (name) => ({ name, type: 'night', holiday: true });
+        const { config } = w.sanitizeConfig({
+            doctors: [' A  B ', 'C'],
+            realDays: {
+                '2026-12-31': [{ ...duty(' A  B '), extra: 1 }, duty('Left')],
+                '2026-12-30': null,
+            },
+        });
+        assert.deepStrictEqual(JSON.parse(JSON.stringify(config.realDays)), {
+            '2026-12-31': [duty('A B'), duty('Left')], // who left still has old duties
+            '2026-12-30': null,
+        });
     });
 
     await test('F6: only keys getCurrentConfig emits survive; values are coerced', () => {

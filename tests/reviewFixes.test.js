@@ -220,12 +220,28 @@ const runRoster = (cfg) =>
                 0,
                 'manual edit',
             ],
+            // Only A can work on the 1st, and not in the morning after that night
+            nightBefore: [
+                {
+                    ...off('1', 'B, C, D, E, F'),
+                    realDays: { '2026-01-31': [{ name: 'A', type: 'night', holiday: false }] },
+                },
+                0,
+                ' 1 Sun* | ขาด | A |',
+            ],
+            nightNotCounted: [off('1', 'B, C, D, E, F'), 0, ' 1 Sun* | A |'],
         };
         const results = await Promise.all(Object.values(cases).map(([cfg]) => runRoster(cfg)));
         Object.entries(cases).forEach(([name, [, code, text]], i) => {
             assert.strictEqual(results[i].code, code, `${name}: ${results[i].out.slice(-300)}`);
             assert.ok(results[i].out.includes(text), `${name}: ${results[i].out.slice(-300)}`);
         });
+        const [counted, notCounted] = results.slice(-2);
+        assert.match(
+            counted.out,
+            /นับเวร.*31\/01\/2569\nแพทย์ที่ไม่มีเวรในช่วงนั้น: B, C, D, E, F\n/
+        );
+        assert.match(notCounted.out, /ต้องตรวจวันพักกับดึกต่อเช้าช่วงต้นเดือนเอง/);
     });
 
     await sleep(0);

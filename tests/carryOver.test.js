@@ -443,8 +443,7 @@ const { loadApp, reset, settle, setInput, snap, importJSON } = require('./domHar
             note().textContent,
             /counts the duties of 26\/12\/2026 to 31\/12\/2026 except 28\/12\/2026, 29\/12\/2026 from/
         );
-        // Four of the eight had no duty on those days
-        assert.match(note().textContent, /no earlier duty on a ticked roster: \w, \w, \w, \w$/m);
+        assert.match(note().textContent, /with no duty on those days: \w, \w, \w, \w$/m);
     });
 
     await test('moving the first redone day back still counts the days before it', async () => {
@@ -499,6 +498,133 @@ const { loadApp, reset, settle, setInput, snap, importJSON } = require('./domHar
         saved.inputs.inputMonth = '11';
         await importJSON(w, saved);
         assert.ok(!ticked(), 'November was never ticked');
+    });
+
+    // A file goes to another page, or comes back to this one after a different December
+    const fresh = await loadApp();
+    const save = () => snap(w, 'getCurrentConfig()');
+    const screen = (page) => snap(page, 'globalResult.schedule');
+    const toldOn = (page) =>
+        Object.entries(snap(page, 'globalResult.config.carryOver')?.dutiesByDoctor || {})
+            .flatMap(([doc, duties]) => duties.map((d) => `${d.date} ${doc}`))
+            .sort();
+    const JAN_FILE_DAYS = [26, 27, 28, 29, 30, 31].map((d) => `2026-12-${d}`);
+
+    await test('a saved January that counted December comes back the same on a fresh page', async () => {
+        for (const shift of [false, true]) {
+            const dec = await december(shift ? EIGHT : undefined, shift ? 1 : 3);
+            if (shift) {
+                await change('chkShiftBased', true);
+                await change('chkContinueRoster', true);
+            }
+            await january();
+            const file = save();
+            assert.deepStrictEqual(Object.keys(file.realDays), JAN_FILE_DAYS);
+            await importJSON(fresh, { ...file, realDays: undefined });
+            assert.notDeepStrictEqual(screen(fresh), rows(), 'December makes no difference here');
+            fresh.eval('globalResult = null');
+            await importJSON(fresh, file);
+            assert.deepStrictEqual(screen(fresh), rows());
+            assert.deepStrictEqual(toldOn(fresh), told());
+            if (!shift) assert.deepStrictEqual(told(), lastSix(dec));
+        }
+        assert.match(
+            fresh.document.getElementById('carryNote').textContent,
+            /counts the duties of 26\/12\/2026 to 31\/12\/2026/
+        );
+        // January itself was not ticked, so the file does not say it is real
+        assert.ok(!fresh.document.getElementById('chkContinueRoster').checked);
+    });
+
+    await test('after an import the note speaks of the days in the file, not of the whole month', async () => {
+        await december(EIGHT, 6);
+        await january();
+        assert.ok(!note().textContent.includes('no earlier duty'), 'all eight worked in December');
+        const file = save();
+        fresh.eval('globalResult = null');
+        await importJSON(fresh, file);
+        const text = fresh.document.getElementById('carryNoteText').textContent;
+        assert.ok(!text.includes('no earlier duty'), text);
+        assert.match(text, /with no duty on those days: \w, \w$/m); // 6 days, one doctor a day
+    });
+
+    await test('the days in a file replace those of the December ticked on this page', async () => {
+        const dec = await december();
+        await january();
+        const jan = rows();
+        const file = save();
+        const other = await december(['E', 'D', 'C', 'B', 'A']);
+        assert.notDeepStrictEqual(lastSix(other), lastSix(dec));
+        await importJSON(w, file);
+        assert.deepStrictEqual(rows(), jan);
+        assert.deepStrictEqual(told(), lastSix(dec));
+
+        // Two of the six days were not counted: they stay out, whatever this page has for them
+        await december(['E', 'D', 'C', 'B', 'A']);
+        file.realDays['2026-12-28'] = file.realDays['2026-12-29'] = null;
+        await importJSON(w, file);
+        assert.deepStrictEqual(
+            told(),
+            lastSix(dec).filter((s) => !/-2[89] /.test(s))
+        );
+    });
+
+    await test('a January that counted nothing comes back so, and the ticked December is offered', async () => {
+        await december(undefined, undefined, false);
+        await january();
+        const jan = rows();
+        const file = save();
+        assert.deepStrictEqual(Object.keys(file.realDays), JAN_FILE_DAYS);
+        assert.deepStrictEqual([...new Set(Object.values(file.realDays))], [null]);
+        const dec = await december();
+        await importJSON(w, file);
+        assert.deepStrictEqual(rows(), jan);
+        assert.deepStrictEqual(told(), []);
+        assert.match(note().textContent, /does not count the duties of 26\/12\/2026/);
+        await w.countPreviousRoster();
+        assert.deepStrictEqual(told(), lastSix(dec));
+    });
+
+    await test('a file from before the days were saved leaves what this page has ticked', async () => {
+        const dec = await december();
+        const file = save();
+        delete file.realDays;
+        Object.assign(file.inputs, { inputMonth: '1', inputYear: '2027' });
+        await importJSON(w, file);
+        assert.deepStrictEqual(told(), lastSix(dec));
+    });
+
+    await test('a file saved before its roster is made, or after it was refused, has the days too', async () => {
+        const dec = await december();
+        setInput(w, 'inputMonth', '1');
+        setInput(w, 'inputYear', '2027');
+        const run = w.generateSchedule();
+        const early = save();
+        await run;
+        const jan = rows();
+        fresh.eval('globalResult = null');
+        await importJSON(fresh, early);
+        assert.deepStrictEqual(screen(fresh), jan);
+
+        await december();
+        setInput(w, 'inputMinNightShifts', '60'); // more than a month can give
+        await january();
+        assert.strictEqual(firstDay(), '2026-12-01', 'January should have been refused');
+        const refused = save();
+        fresh.eval('globalResult = null');
+        await importJSON(fresh, refused);
+        assert.strictEqual(snap(fresh, 'globalResult'), null, 'refused on this page as well');
+        setInput(fresh, 'inputMinNightShifts', '0');
+        await fresh.generateSchedule();
+        assert.deepStrictEqual(screen(fresh), jan);
+        assert.deepStrictEqual(toldOn(fresh), lastSix(dec));
+    });
+
+    await test('a file saved without a period says nothing about the days before it', async () => {
+        await december();
+        setInput(w, 'inputStartDate', '');
+        await change('chkCustomDateRange', true);
+        assert.ok(!('realDays' in save()));
     });
 
     await test('a partial result without config does not throw and carries nothing', async () => {

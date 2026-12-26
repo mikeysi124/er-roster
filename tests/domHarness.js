@@ -73,6 +73,7 @@ function reset(w, doctors = ['A', 'B', 'C', 'D']) {
         inputAfternoonSlots: '1',
         inputNightSlots: '1',
         chkCustomDateRange: false,
+        chkContinueRoster: false,
         chkRoleBased: false,
         chkShiftBased: false,
         chkAllowBlankDays: false,

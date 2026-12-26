@@ -329,6 +329,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if (yearInput) {
         yearInput.addEventListener('change', () => generateSchedule());
     }
+    document
+        .getElementById('chkContinueRoster')
+        ?.addEventListener('change', () => generateSchedule());
     const specialHolsInput = document.getElementById('inputSpecialHols');
     if (specialHolsInput) {
         specialHolsInput.addEventListener('change', () => generateSchedule());
@@ -1169,31 +1172,41 @@ function normalizeSlotKey(raw, config) {
 const dayDiff = (a, b) =>
     Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
 
-// The last duties of the committed result, so the next contiguous period can honour rest and night->morning
-function buildCarryOver(result) {
+const addDays = (iso, n) => {
+    const d = parseISODate(iso);
+    d.setDate(d.getDate() + n);
+    return isoLocal(d);
+};
+
+// The duties of the committed result in the days up to `last` (its own last day unless given), so the
+// period that starts the day after can honour rest and night->morning
+function buildCarryOver(result, last = isoLocal(result.dates[result.dates.length - 1])) {
     const { schedule, dates, config: c, doctors: docs } = result;
     const keep = 6; // the longest rest gap the UI allows: the next period may set a longer one
-    const last = isoLocal(dates[dates.length - 1]);
+    const inReach = (date) => date <= last && dayDiff(date, last) < keep;
     const dutiesByDoctor = Object.create(null); // in a plain object a doctor named __proto__ gets no key
-    docs.forEach((d) => {
-        // A period shorter than that also hands on what it was given
-        dutiesByDoctor[d] = (c.carryOver?.dutiesByDoctor[d] || []).filter(
-            (duty) => dayDiff(duty.date, last) < keep
-        );
+    docs.forEach((d) => (dutiesByDoctor[d] = []));
+    // A period shorter than that also hands on what it was given, even for a doctor no longer on the list
+    Object.entries(c.carryOver?.dutiesByDoctor || {}).forEach(([d, duties]) => {
+        const near = duties.filter((duty) => inReach(duty.date));
+        if (near.length) dutiesByDoctor[d] = near;
     });
-    for (let i = Math.max(0, schedule.length - keep); i < schedule.length; i++) {
-        schedule[i].selectedDocs.forEach((s, idx) => {
+    schedule.forEach((row, i) => {
+        const date = isoLocal(dates[i]);
+        if (!inReach(date)) return;
+        row.selectedDocs.forEach((s, idx) => {
             const name = s && s.name;
             if (!dutiesByDoctor[name]) return;
             const night = c.isShiftBased && idx >= c.morningSlots + c.afternoonSlots;
             dutiesByDoctor[name].push({
-                date: isoLocal(dates[i]),
+                date,
                 type: night ? 'night' : 'duty',
                 holiday: c.holidaySet.has(i + 1),
             });
         });
-    }
-    return { dutiesByDoctor };
+    });
+    const from = [c.carryOver?.from ?? isoLocal(dates[0]), addDays(last, 1 - keep)].sort()[1];
+    return { dutiesByDoctor, from, to: last };
 }
 
 function parseUIConfig() {
@@ -1724,14 +1737,16 @@ function parseUIConfig() {
         }
     }
 
-    // Carry over from the live displayed result (it includes manual edits), for the same doctors.
-    // Every period shown so far stays on record under its last day: month and year change one at a
-    // time, so a roster for some other month can come between two neighbours.
-    // shortcut: overlapping custom ranges are not merged, the latest roster that ended the day before
-    // counts alone. Merge them day by day once people redo parts of a period
+    // Carry over from the rosters shown so far, manual edits included, by doctor name. Only the user
+    // knows which of them are real: the page opens on a sample, and every changed setting makes a
+    // roster too. So one counts only if the box was ticked while it was open.
+    // Each stays on record under its last day: month and year change one at a time, so a roster for
+    // some other month can come between two neighbours.
     const prev = globalResult;
     const periodStart = scheduleDates[0] ? isoLocal(scheduleDates[0]) : null;
+    const continueRoster = document.getElementById('chkContinueRoster')?.checked || false;
     const carryByLastDay = { ...prev?.config?.carryByLastDay };
+    let handedOn = null;
     // A partial result (no config/dates/doctors) has nothing to carry; never let it throw here.
     if (
         prev &&
@@ -1740,18 +1755,25 @@ function parseUIConfig() {
         Array.isArray(prev.dates) &&
         prev.dates.length > 0
     ) {
-        carryByLastDay[isoLocal(prev.dates[prev.dates.length - 1])] = buildCarryOver(prev);
+        const handOn = (last) => ({ ...buildCarryOver(prev, last), confirmed: continueRoster });
+        const first = isoLocal(prev.dates[0]);
+        const last = isoLocal(prev.dates[prev.dates.length - 1]);
+        const dayBefore = addDays(periodStart, -1);
+        carryByLastDay[last] = handOn(last);
+        // shortcut: a roster that ended the day before wins over an open one that runs past it, as moving
+        // a custom range on passes through such a one. Ask the user if both are ever real
+        if (carryByLastDay[dayBefore]) handedOn = carryByLastDay[dayBefore];
+        // The last days of the open roster are being redone: its earlier days count
+        else if (first < periodStart && periodStart <= last) handedOn = handOn(dayBefore);
+        // Same first day as the open roster: what that one was given still holds
+        else if (first === periodStart) handedOn = prev.config.handedOn || null;
     }
-    const dayBefore = Object.keys(carryByLastDay).find((last) => dayDiff(last, periodStart) === 1);
-    const handedOn = dayBefore ? carryByLastDay[dayBefore] : null;
-    const nameKey = (names) => [...names].sort().join('\u0000');
-    const carryOver =
-        handedOn && nameKey(Object.keys(handedOn.dutiesByDoctor)) === nameKey(doctors)
-            ? handedOn
-            : null;
+    const carryOver = continueRoster && handedOn?.confirmed ? handedOn : null;
 
     const configObj = {
         carryOver,
+        handedOn,
+        continueRoster,
         carryByLastDay,
         periodStart,
         year,
@@ -4441,6 +4463,34 @@ function renderRelaxations() {
     el.innerHTML = `<p class="font-semibold">${esc(t.relaxTitle)} (${rel.length})</p><p class="mt-1 text-ink-2 dark:text-slate-400">${esc(t.relaxHint)}</p><ul class="mt-2 list-disc pl-5 space-y-0.5">${lines.join('')}</ul>`;
 }
 
+// Says which duties of the previous roster this one counted or left out, so a rest rule that stops at
+// the first day never does so in silence
+function renderCarryNote() {
+    const el = document.getElementById('carryNote');
+    if (!el) return;
+    const { carryOver, handedOn, continueRoster } = globalResult?.config || {};
+    const duties = handedOn?.dutiesByDoctor || {};
+    const skipped = !carryOver && globalResult.doctors.some((d) => duties[d]?.length);
+    const strangers = globalResult.doctors.filter((d) => !duties[d]);
+    const t = translations[currentLang];
+    const day = (iso) => formatShortDate(1, 0, 0, currentLang, [parseISODate(iso)]);
+    const dated = (s) => s.replace('{from}', day(handedOn.from)).replace('{to}', day(handedOn.to));
+    let text = continueRoster ? t.carryNone : '';
+    if (skipped) text = dated(t.carrySkipped);
+    if (carryOver) text = dated(t.carryCounted);
+    if (carryOver && strangers.length) text += ` ${t.carryStrangers} ${strangers.join(', ')}`;
+    document.getElementById('carryNoteText').textContent = text;
+    document.getElementById('btnCountCarry').classList[skipped ? 'remove' : 'add']('hidden');
+    el.classList[text ? 'remove' : 'add']('hidden');
+}
+
+// The roster that was left out is real after all: the box was not ticked while it was open
+window.countPreviousRoster = function () {
+    globalResult.config.handedOn.confirmed = true;
+    document.getElementById('chkContinueRoster').checked = true;
+    return generateSchedule();
+};
+
 function renderResults() {
     if (!globalResult) return;
 
@@ -4448,6 +4498,7 @@ function renderResults() {
     renderSummaryTable(config);
     renderCalendarScopeOptions(config);
     renderRelaxations();
+    renderCarryNote();
 
     if (viewMode === 'table') {
         renderTableView(config);

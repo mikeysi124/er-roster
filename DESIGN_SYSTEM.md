@@ -131,6 +131,13 @@ Both sit in a ruled block with a `.hint` line; reuse `.field-label`, `.hint` and
 floor is active. Format: "Plan: N slots + M extras = T shifts → X each" (T = N + M; Thai and
 English).
 
+## Continue from the open roster
+
+`#chkContinueRoster` (off by default) sits under the month/year or date-range fields: the
+`accent-duty` checkbox with an 11px `ink-2` description. The result is reported by `#carryNote`,
+right under the floor plan note: 12px `ink-2` text, `role="status"`, hidden when there is nothing
+to say and in print. When duties were left out it adds a small bordered button to count them.
+
 ## Relaxation warnings panel
 
 `#relaxationPanel` is a `.sheet` with 12px `signal` text, hidden when the solver relaxed

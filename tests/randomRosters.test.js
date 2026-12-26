@@ -63,7 +63,17 @@ function apply(w, c) {
         lockConditionType: 'firstNDays',
         inputSpecialStartDay: '1',
         inputSpecialDays: String(c.lockTo),
+        chkContinueRoster: true,
     }).forEach(([id, v]) => setInput(w, id, v));
+}
+
+// The second month's doctors: every third pair keeps them, in the others the last one leaves or X joins
+function nextMonth(w, c, n) {
+    const docs = [c.docs, c.docs.slice(0, -1), [...c.docs, 'X']][n % 3];
+    const roleOf = c.roleOf && [...c.roleOf, ['X', 'R2']];
+    w.eval(`doctors = ${JSON.stringify(docs)}`);
+    if (roleOf) setInput(w, 'inputDoctorRoles', roleOf.map((p) => p.join(':')).join(', '));
+    return { ...c, docs, roleOf, pool: c.pool.filter((d) => docs.includes(d)) };
 }
 
 // Rules broken by doc in this slot of days[i], next to team. days runs on from the month before.
@@ -193,14 +203,17 @@ function judge(c, before, { rows, relaxations }) {
                 // One field at a time, the way the page works
                 const steps = [['inputMonth', (c.month % 12) + 1]];
                 if (c.month === 12) steps[c.yearFirst ? 'unshift' : 'push'](['inputYear', 2027]);
+                const last = steps.pop();
                 for (const [id, value] of steps) await change(id, value);
+                const c2 = nextMonth(w, c, n);
+                await change(...last);
                 const second = read();
                 assert.strictEqual(
                     new Date(second.rows[0].date) - new Date(first.rows.at(-1).date),
                     864e5
                 );
                 bent += first.relaxations.length + second.relaxations.length;
-                const found = [...judge(c, [], first), ...judge(c, first.rows, second)];
+                const found = [...judge(c, [], first), ...judge(c2, first.rows, second)];
                 if (found.length) problems.push({ n, config: JSON.stringify(c), found });
             }
             assert.ok(bent > ROSTERS, 'the rosters are too easy to test anything');

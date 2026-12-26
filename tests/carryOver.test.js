@@ -1,6 +1,7 @@
-// Rest and night->morning rules must hold across the month boundary.
+// Rest and night->morning rules must hold across the month boundary, once the user says the roster on
+// screen is real ("Continue from the open roster").
 const assert = require('assert');
-const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
+const { loadApp, reset, settle, setInput, snap, importJSON } = require('./domHarness');
 
 (async () => {
     const w = await loadApp();
@@ -9,11 +10,15 @@ const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
         await w.generateSchedule();
         await settle(w);
     };
+    const begin = (docs, ticked = true) => {
+        reset(w, docs);
+        setInput(w, 'chkContinueRoster', ticked);
+    };
     const names = (row) => row.selectedDocs.map((s) => s.name);
     const rows = () => snap(w, 'globalResult.schedule');
 
     const start = async () => {
-        reset(w, ['A', 'B']);
+        begin(['A', 'B']);
         setInput(w, 'inputYear', '2026');
         setInput(w, 'inputDefaultSlots', '1');
         setInput(w, 'inputOffDutyPeriod', '1');
@@ -69,7 +74,7 @@ const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
     });
 
     await test('holiday spacing: Jan 31 and Feb 1 are weekend days, no gap needed otherwise', async () => {
-        reset(w, ['A', 'B']);
+        begin(['A', 'B']);
         setInput(w, 'inputYear', '2026');
         setInput(w, 'inputDefaultSlots', '1');
         setInput(w, 'inputOffDutyPeriod', '0');
@@ -81,7 +86,7 @@ const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
     });
 
     await test('night then next-day morning is blocked across the boundary', async () => {
-        reset(w, ['A', 'B', 'C']);
+        begin(['A', 'B', 'C']);
         setInput(w, 'inputYear', '2026');
         setInput(w, 'chkShiftBased', true);
         setInput(w, 'inputMorningSlots', '1');
@@ -103,7 +108,7 @@ const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
     });
 
     await test('day-1 rest relaxed by the carry-over is recorded as a spacing relaxation', async () => {
-        reset(w, ['A', 'B', 'C']);
+        begin(['A', 'B', 'C']);
         setInput(w, 'inputYear', '2026');
         setInput(w, 'inputDefaultSlots', '2');
         setInput(w, 'inputOffDutyPeriod', '2');
@@ -129,8 +134,8 @@ const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
         w.document.getElementById(id).dispatchEvent(new w.Event('change', { bubbles: true }));
         await settle(w);
     };
-    const december = async (docs = ['A', 'B', 'C', 'D', 'E'], gap = 3) => {
-        reset(w, docs);
+    const december = async (docs = ['A', 'B', 'C', 'D', 'E'], gap = 3, ticked = true) => {
+        begin(docs, ticked);
         setInput(w, 'inputDefaultSlots', '1');
         setInput(w, 'inputOffDutyPeriod', String(gap));
         setInput(w, 'inputYear', '2026');
@@ -169,7 +174,7 @@ const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
         });
 
     await test('December still counts when a custom range moves its end date first', async () => {
-        reset(w, ['A', 'B', 'C', 'D', 'E']);
+        begin(['A', 'B', 'C', 'D', 'E']);
         setInput(w, 'inputDefaultSlots', '1');
         setInput(w, 'inputOffDutyPeriod', '3');
         setInput(w, 'chkCustomDateRange', true);
@@ -205,7 +210,7 @@ const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
     });
 
     await test('a doctor named __proto__ does not wipe what the others carry', async () => {
-        reset(w, ['A', 'B', '__proto__']);
+        begin(['A', 'B', '__proto__']);
         setInput(w, 'inputDefaultSlots', '1');
         setInput(w, 'chkAllowBlankDays', true);
         await gen(1);
@@ -215,12 +220,104 @@ const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
         assert.ok(!names(rows()[0]).includes(last), `${last} worked Jan 31 and Feb 1`);
     });
 
-    await test('a changed doctor list still carries nothing', async () => {
-        await december();
+    const note = () => w.document.getElementById('carryNote');
+    const shown = (el) => !el.classList.contains('hidden');
+    const button = () => w.document.getElementById('btnCountCarry');
+    const january = async () => {
         await change('inputMonth', '1');
-        w.eval("doctors.push('F')");
         await change('inputYear', '2027');
+    };
+
+    await test('a changed doctor list carries by name', async () => {
+        const dec = await december();
+        await january();
+        const last = dec[30][0];
+        w.addDoctor('F');
+        await settle(w);
+        assert.deepStrictEqual(restBroken(dec, rows().map(names), 3), []);
+        assert.match(note().textContent, /26\/12\/2026 to 31\/12\/2026.*not on that roster: F/);
+        w.removeDoctor(['A', 'B', 'C', 'D', 'E'].findIndex((d) => d !== last));
+        await settle(w);
+        assert.strictEqual(snap(w, 'doctors').length, 5);
+        assert.deepStrictEqual(restBroken(dec, rows().map(names), 3), []);
+        assert.ok(snap(w, 'globalResult.config.carryOver').dutiesByDoctor[last].length);
+    });
+
+    await test('a roster left without the tick counts only when the user asks for it', async () => {
+        const dec = await december(undefined, undefined, false);
+        await january();
         assert.strictEqual(snap(w, 'globalResult.config.carryOver'), null);
+        assert.match(note().textContent, /does not count the duties of 26\/12\/2026/);
+        // Ticked now, the box speaks for January. December may be the sample the page opened on.
+        await change('chkContinueRoster', true);
+        assert.strictEqual(snap(w, 'globalResult.config.carryOver'), null);
+        assert.ok(shown(note()) && shown(button()));
+        await w.countPreviousRoster();
+        assert.deepStrictEqual(restBroken(dec, rows().map(names), 3), []);
+        assert.match(note().textContent, /counts the duties of 26\/12\/2026/);
+        assert.ok(shown(note()) && !shown(button()));
+        await change('chkContinueRoster', false);
+        assert.strictEqual(snap(w, 'globalResult.config.carryOver'), null);
+        assert.ok(shown(button()));
+    });
+
+    await test('the note is silent when there is nothing to say, and dates follow the language', async () => {
+        await december(undefined, undefined, false);
+        assert.ok(!shown(note()));
+        await change('chkContinueRoster', true);
+        assert.match(note().textContent, /does not continue from another one/);
+        assert.ok(!shown(button()));
+        await january();
+        w.eval("currentLang = 'th'; renderResults(); currentLang = 'en'");
+        assert.match(note().textContent, /31\/12\/2569/);
+    });
+
+    const range = async (start, end) => {
+        setInput(w, 'chkCustomDateRange', true);
+        w.eval('isCustomDateRange = true');
+        setInput(w, 'inputStartDate', start);
+        await change('inputEndDate', end);
+    };
+    const EIGHT = [...'ABCDEFGH'];
+
+    await test('redoing the last two days keeps the days before them, here and in the next month', async () => {
+        const dec = await december(EIGHT, 6);
+        await range('2026-12-30', '2026-12-31');
+        for (let again = 0; again < 2; again++) {
+            const redone = rows().map(names);
+            assert.deepStrictEqual(restBroken(dec.slice(0, 29), redone, 6), []);
+            await w.generateSchedule();
+            await settle(w);
+        }
+        const all = [...dec.slice(0, 29), ...rows().map(names)];
+        await change('inputEndDate', '2027-01-31');
+        await change('inputStartDate', '2027-01-01');
+        assert.deepStrictEqual(restBroken(all, rows().map(names), 6), []);
+        assert.match(note().textContent, /26\/12\/2026 to 31\/12\/2026/);
+    });
+
+    await test('a doctor left out of a short roster still rests in the next one', async () => {
+        const dec = await december(EIGHT, 6);
+        await range('2026-12-30', '2026-12-31');
+        const away = dec[28][0];
+        w.removeDoctor(EIGHT.indexOf(away));
+        await settle(w);
+        const all = [...dec.slice(0, 29), ...rows().map(names)];
+        await change('inputEndDate', '2027-01-31');
+        await change('inputStartDate', '2027-01-01');
+        w.addDoctor(away);
+        await settle(w);
+        assert.deepStrictEqual(restBroken(all, rows().map(names), 6), []);
+        assert.ok(!note().textContent.includes('not on that roster'));
+    });
+
+    await test('the tick is about the roster on screen, so a config file neither stores nor sets it', async () => {
+        begin(['A', 'B', 'C']);
+        const saved = snap(w, 'getCurrentConfig()');
+        assert.ok(!('chkContinueRoster' in saved.checkboxes));
+        saved.checkboxes.chkContinueRoster = false;
+        await importJSON(w, saved);
+        assert.ok(w.document.getElementById('chkContinueRoster').checked);
     });
 
     await test('a partial result without config does not throw and carries nothing', async () => {

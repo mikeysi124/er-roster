@@ -256,6 +256,7 @@
             #scheduleToolbar,
             #btnClearOverrides,
             #fairnessStrip,
+            #carryNote,
             button[onclick='copySummary()'],
             details > summary,
             #btnTableView,
@@ -451,6 +452,17 @@
                             <input type="number" id="inputYear"
                                 class="w-full bg-white dark:bg-night border border-rule dark:border-rule-dark rounded-md px-3 py-2 text-sm outline-none font-medium text-ink dark:text-slate-100 focus:border-duty focus:ring-1 focus:ring-duty">
                         </div>
+                    </div>
+
+                    <!-- autocomplete off: a restored tick would make the start-up sample count as real -->
+                    <div>
+                        <label class="flex items-center gap-2 text-[12px] font-medium text-ink dark:text-slate-200 cursor-pointer">
+                            <input type="checkbox" id="chkContinueRoster" autocomplete="off" aria-describedby="continueRosterDesc"
+                                class="accent-duty w-4 h-4 rounded border-rule dark:border-rule-dark">
+                            <span data-i18n="continueRoster">ต่อจากตารางที่เปิดอยู่</span>
+                        </label>
+                        <p id="continueRosterDesc" class="text-[11px] text-ink-2 dark:text-slate-400 mt-1.5 leading-relaxed" data-i18n="continueRosterDesc">
+                            ติ๊กแล้วเปลี่ยนเดือนเลย ค่อยแก้รายชื่อแพทย์ทีหลัง ระบบจะนับเวรช่วงท้ายต่อให้แพทย์ที่ชื่อตรงกัน</p>
                     </div>
 
                     <!-- Interactive Tag/Chip Input for Doctors -->
@@ -884,6 +896,12 @@
                 </div>
                 <div id="floorPlanNote"
                     class="hidden text-[11px] font-medium text-ink-2 dark:text-slate-400 px-1"></div>
+                <div id="carryNote" role="status"
+                    class="hidden flex flex-wrap items-center gap-2 text-[12px] text-ink-2 dark:text-slate-400 px-1">
+                    <span id="carryNoteText"></span>
+                    <button type="button" id="btnCountCarry" onclick="countPreviousRoster()" data-i18n="carryCountBtn"
+                        class="hidden text-[11px] font-medium text-ink dark:text-slate-200 bg-white dark:bg-sheet-dark border border-rule dark:border-rule-dark hover:bg-paper dark:hover:bg-night px-3 py-2 rounded-md transition-colors">นับเวรเหล่านี้ด้วย</button>
+                </div>
 
                 <!-- Coverage band -->
                 <div id="statsDashboard"
@@ -1223,7 +1241,7 @@
                             <span data-i18n="manualSection7Title">7. โหมดช่วงวันที่กำหนดเอง (Custom Date Range)</span>
                         </h4>
                         <p class="text-ink-2 dark:text-slate-300 text-[13px]" data-i18n-html="manualSection7Body">
-                            เปิด 'ใช้ช่วงวันที่กำหนดเอง' เพื่อจัดเวรตามวันที่ต้องการ (สูงสุด 90 วัน) แทนการจัดตามเดือน โดยกรอกวันที่ในรูปแบบ DD/MM/YYYY วันขอหยุดในโหมดนี้กรอกเป็นวันที่เต็ม เช่น <code>25/02/2026</code> หรือเป็นช่วงได้ การกำหนดจำนวนคนเฉพาะวันจับคู่ด้วยวันที่เต็ม (เช่น <code>2026-02-25</code> หรือ <code>25/02/2026</code>) หรือเลขวัน ระบบไม่รับวันที่ที่ไม่มีจริง (เช่น 31/02) และวันเริ่มต้องอยู่ก่อนวันสิ้นสุด<br>การต่อเนื่องระหว่างช่วง: หากจัดช่วงที่ต่อติดกับตารางที่จัดไว้ตั้งแต่เปิดหน้านี้พอดี (เช่น เดือนถัดไป) ระบบจะนำเวรท้ายช่วงของแพทย์แต่ละคน รวมถึงที่แก้ด้วยมือ มาคิดในวันแรก ทั้งระยะพัก เวรดึกต่อเช้า และวันหยุดติดกัน หากช่วงไม่ต่อกันหรือรายชื่อแพทย์เปลี่ยน ระบบจะไม่นำมาคิด
+                            เปิด 'ใช้ช่วงวันที่กำหนดเอง' เพื่อจัดเวรตามวันที่ต้องการ (สูงสุด 90 วัน) แทนการจัดตามเดือน โดยกรอกวันที่ในรูปแบบ DD/MM/YYYY วันขอหยุดในโหมดนี้กรอกเป็นวันที่เต็ม เช่น <code>25/02/2026</code> หรือเป็นช่วงได้ การกำหนดจำนวนคนเฉพาะวันจับคู่ด้วยวันที่เต็ม (เช่น <code>2026-02-25</code> หรือ <code>25/02/2026</code>) หรือเลขวัน ระบบไม่รับวันที่ที่ไม่มีจริง (เช่น 31/02) และวันเริ่มต้องอยู่ก่อนวันสิ้นสุด<br>การต่อเนื่องระหว่างช่วง: ติ๊ก 'ต่อจากตารางที่เปิดอยู่' ขณะที่ตารางจริงของเดือนก่อนยังเปิดอยู่ แล้วเปลี่ยนเดือนหรือช่วงวันที่ ระบบจะนำเวร 6 วันท้ายของตารางนั้น รวมถึงที่แก้ด้วยมือ มาคิดในช่วงใหม่ ทั้งระยะพัก เวรดึกต่อเช้า และวันหยุดติดกัน โดยจับคู่ตามชื่อแพทย์ เพิ่มหรือถอดแพทย์ได้หลังเปลี่ยนเดือนแล้ว ถ้าจัดซ้ำแค่ช่วงท้ายของตารางที่เปิดอยู่ เวรก่อนหน้าช่วงนั้นก็นับด้วย บรรทัดเหนือตารางจะบอกว่านับเวรวันไหนไปแล้ว หากลืมติ๊กก่อนเปลี่ยนเดือน กดปุ่มในบรรทัดนั้นเพื่อนับได้ ช่องนี้ไม่ถูกเก็บในไฟล์ที่ส่งออก
                         </p>
                     </div>
                     <!-- Section 8 -->

@@ -98,6 +98,14 @@ const translations = {
         strictRules: 'กฎเหล็กบังคับ (ปิดไม่ได้)',
         ruleHoliday: 'ห้ามอยู่เวรวันหยุดติดกัน (ส.-อา. + หยุดพิเศษ)',
         ruleOffDay: 'ก่อนหน้าวัน Off 1 วัน จะต้องไม่มีเวรเสมอ',
+        continueRoster: 'ต่อจากตารางที่เปิดอยู่',
+        continueRosterDesc:
+            'ติ๊กแล้วเปลี่ยนเดือนเลย ค่อยแก้รายชื่อแพทย์ทีหลัง ระบบจะนับเวรช่วงท้ายต่อให้แพทย์ที่ชื่อตรงกัน',
+        carryCounted: 'ตารางนี้นับเวรของตารางก่อนหน้าแล้ว ตั้งแต่ {from} ถึง {to}',
+        carryStrangers: 'แพทย์ที่ไม่มีชื่อในตารางนั้น:',
+        carrySkipped: 'ตารางนี้ไม่ได้นับเวรของตารางก่อนหน้า ตั้งแต่ {from} ถึง {to}',
+        carryCountBtn: 'นับเวรเหล่านี้ด้วย',
+        carryNone: 'ตารางนี้ไม่ได้ต่อจากตารางไหน ตารางถัดไปจะนับเวรช่วงท้ายของตารางนี้',
         ruleOffDutyPeriod: 'ระยะพักหลังเวร (วัน)',
         ruleOffDutyPeriodDesc: 'วันเว้นหลังเวร (0 = ไม่เว้น, 1 = เว้น 1 วัน, 2 = เว้น 2 วัน)',
         minShiftsPerDoctor: 'ขั้นต่ำเวรต่อคน',
@@ -273,7 +281,7 @@ const translations = {
             'ส่งออกการตั้งค่าทั้งหมดเป็นไฟล์ JSON เพื่อนำกลับมาใช้ใหม่ได้ ไฟล์ที่ส่งออกมีเลขเวอร์ชันของการตั้งค่า ไฟล์เก่าที่ใช้ระยะพักเวรแบบนับจาก 1 จะถูกลดลง 1 ให้อัตโนมัติ หากไฟล์ที่นำเข้าอ่านไม่ได้ ระบบจะปฏิเสธไฟล์และคงการตั้งค่าเดิมไว้ ชื่อแพทย์จะถูกจัดให้เรียบร้อย คือตัดช่องว่างหน้าหลัง ลบชื่อซ้ำ และแทนที่อักขระ <code>: ; , /</code> ด้วยช่องว่าง หากเดือนหรือปีไม่ถูกต้อง ระบบจะแจ้งข้อความแทนการสร้างตารางที่ผิด เมื่อโหลดหน้าเว็บครั้งแรกแล้ว แอปใช้งานแบบออฟไลน์ได้ และจะอัปเดตตัวเองอัตโนมัติเมื่อมีเวอร์ชันใหม่',
         manualSection7Title: '7. โหมดช่วงวันที่กำหนดเอง (Custom Date Range)',
         manualSection7Body:
-            "เปิด 'ใช้ช่วงวันที่กำหนดเอง' เพื่อจัดเวรตามวันที่ต้องการ (สูงสุด 90 วัน) แทนการจัดตามเดือน โดยกรอกวันที่ในรูปแบบ DD/MM/YYYY วันขอหยุดในโหมดนี้กรอกเป็นวันที่เต็ม เช่น <code>25/02/2026</code> หรือเป็นช่วงได้ การกำหนดจำนวนคนเฉพาะวันจับคู่ด้วยวันที่เต็ม (เช่น <code>2026-02-25</code> หรือ <code>25/02/2026</code>) หรือเลขวัน ระบบไม่รับวันที่ที่ไม่มีจริง (เช่น 31/02) และวันเริ่มต้องอยู่ก่อนวันสิ้นสุด<br>การต่อเนื่องระหว่างช่วง: หากจัดช่วงที่ต่อติดกับตารางที่จัดไว้ตั้งแต่เปิดหน้านี้พอดี (เช่น เดือนถัดไป) ระบบจะนำเวรท้ายช่วงของแพทย์แต่ละคน รวมถึงที่แก้ด้วยมือ มาคิดในวันแรก ทั้งระยะพัก เวรดึกต่อเช้า และวันหยุดติดกัน หากช่วงไม่ต่อกันหรือรายชื่อแพทย์เปลี่ยน ระบบจะไม่นำมาคิด",
+            "เปิด 'ใช้ช่วงวันที่กำหนดเอง' เพื่อจัดเวรตามวันที่ต้องการ (สูงสุด 90 วัน) แทนการจัดตามเดือน โดยกรอกวันที่ในรูปแบบ DD/MM/YYYY วันขอหยุดในโหมดนี้กรอกเป็นวันที่เต็ม เช่น <code>25/02/2026</code> หรือเป็นช่วงได้ การกำหนดจำนวนคนเฉพาะวันจับคู่ด้วยวันที่เต็ม (เช่น <code>2026-02-25</code> หรือ <code>25/02/2026</code>) หรือเลขวัน ระบบไม่รับวันที่ที่ไม่มีจริง (เช่น 31/02) และวันเริ่มต้องอยู่ก่อนวันสิ้นสุด<br>การต่อเนื่องระหว่างช่วง: ติ๊ก 'ต่อจากตารางที่เปิดอยู่' ขณะที่ตารางจริงของเดือนก่อนยังเปิดอยู่ แล้วเปลี่ยนเดือนหรือช่วงวันที่ ระบบจะนำเวร 6 วันท้ายของตารางนั้น รวมถึงที่แก้ด้วยมือ มาคิดในช่วงใหม่ ทั้งระยะพัก เวรดึกต่อเช้า และวันหยุดติดกัน โดยจับคู่ตามชื่อแพทย์ เพิ่มหรือถอดแพทย์ได้หลังเปลี่ยนเดือนแล้ว ถ้าจัดซ้ำแค่ช่วงท้ายของตารางที่เปิดอยู่ เวรก่อนหน้าช่วงนั้นก็นับด้วย บรรทัดเหนือตารางจะบอกว่านับเวรวันไหนไปแล้ว หากลืมติ๊กก่อนเปลี่ยนเดือน กดปุ่มในบรรทัดนั้นเพื่อนับได้ ช่องนี้ไม่ถูกเก็บในไฟล์ที่ส่งออก",
         manualSection8Title: '8. โหมดจัดเวร 3 ผลัด (Shift-Based Mode)',
         manualSection8Body:
             'จัดเวร 3 ผลัดต่อวัน (เช้า บ่าย ดึก) และกำหนดจำนวนคนของแต่ละผลัดได้อิสระ ห้ามอยู่เวรเช้าต่อจากเวรดึก และห้ามอยู่เวรดึกในวันก่อนวันขอหยุดเท่านั้น (เวรเช้าและบ่ายยังจัดได้) สถิติสรุปจะแยกตามผลัด',
@@ -344,6 +352,16 @@ const translations = {
         strictRules: 'Strict Rules (always active)',
         ruleHoliday: 'No consecutive holiday duties (Sat-Sun + Special)',
         ruleOffDay: 'No duty the day before requested Off day',
+        continueRoster: 'Continue from the open roster',
+        continueRosterDesc:
+            'Tick it, change the month first, then edit the doctor list. The last duties count for doctors with the same name.',
+        carryCounted: 'This roster counts the duties of {from} to {to} from the previous one.',
+        carryStrangers: 'Doctors not on that roster:',
+        carrySkipped:
+            'This roster does not count the duties of {from} to {to} from the previous one.',
+        carryCountBtn: 'Count them',
+        carryNone:
+            'This roster does not continue from another one. The next one will count its last duties.',
         ruleOffDutyPeriod: 'Off Duty Period (days)',
         ruleOffDutyPeriodDesc: 'Days off after a shift (0 = no gap, 1 = one day off)',
         minShiftsPerDoctor: 'Minimum shifts per doctor',
@@ -521,7 +539,7 @@ const translations = {
             'Export your setup as a JSON file to load it back later. The file carries a config version; older files that counted the rest period from 1 are reduced by one automatically. A file that cannot be read is rejected and your current setup stays unchanged. Doctor names are tidied: spaces trimmed, duplicates removed, and the characters <code>: ; , /</code> replaced with a space. An invalid month or year shows a message instead of a wrong schedule. Once loaded, the app works offline and updates itself when a new version is published.',
         manualSection7Title: '7. Custom Date Range Mode',
         manualSection7Body:
-            "Turn on 'Use Custom Date Range' to schedule any dates you choose (up to 90 days) instead of a month. Enter dates as DD/MM/YYYY. Off requests in this mode use full dates such as <code>25/02/2026</code>, or ranges. Per-day slot overrides match by full date (<code>2026-02-25</code> or <code>25/02/2026</code>) or by day number. Impossible dates (such as 31/02) and a start date that is not before the end date are rejected.<br>Carry-over between periods: when you schedule a period that directly follows a roster made since you opened this page (for example the next month), each doctor's last duties, manual edits included, count on day 1: rest period, night-to-morning and consecutive holidays. If the periods are not back to back, or the doctor list changed, nothing is carried over.",
+            "Turn on 'Use Custom Date Range' to schedule any dates you choose (up to 90 days) instead of a month. Enter dates as DD/MM/YYYY. Off requests in this mode use full dates such as <code>25/02/2026</code>, or ranges. Per-day slot overrides match by full date (<code>2026-02-25</code> or <code>25/02/2026</code>) or by day number. Impossible dates (such as 31/02) and a start date that is not before the end date are rejected.<br>Carry-over between periods: tick 'Continue from the open roster' while the real roster is on screen, then change the month or the date range. The last 6 days of that roster, manual edits included, then count in the new period: rest period, night-to-morning and consecutive holidays, matched by doctor name. Add or remove doctors after you change the month. If you redo only the last days of the open roster, its earlier days count too. The line above the schedule says which days were counted. If you forgot to tick before changing the month, use the button in that line. The tick is not saved in the exported file.",
         manualSection8Title: '8. Shift-Based Mode (Morning, Afternoon, Night)',
         manualSection8Body:
             'Schedules 3 shifts per day (Morning, Afternoon, Night) with your own headcount for each. No Morning shift right after a Night shift, and only the Night shift is blocked on the day before an off request. The stats break down shifts by type.',

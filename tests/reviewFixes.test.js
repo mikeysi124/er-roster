@@ -91,6 +91,7 @@ const runRoster = (cfg) =>
         setInput(w, 'inputMorningSlots', '0');
         setInput(w, 'inputAfternoonSlots', '0');
         setInput(w, 'inputOffDutyPeriod', String(gapJan));
+        setInput(w, 'chkContinueRoster', true);
         await w.generateSchedule();
         await settle(w);
         const jan = rows(w).flat();
@@ -120,6 +121,7 @@ const runRoster = (cfg) =>
         setInput(w, 'inputMorningSlots', '0');
         setInput(w, 'inputAfternoonSlots', '0');
         setInput(w, 'inputOffDutyPeriod', '6');
+        setInput(w, 'chkContinueRoster', true);
         setInput(w, 'chkCustomDateRange', true);
         w.eval('isCustomDateRange = true');
         const nights = [];

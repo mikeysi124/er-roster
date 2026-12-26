@@ -434,10 +434,11 @@ Here is a detailed breakdown of the functions in `app.js`:
       }
     }
     ```
+*   **Edits and earlier days**: `manualOverrides` and `realDays` are the ones the next solver run will use. While a run goes on or after one was refused, the roster on screen is an older one: its edits are left out if the inputs name another period, and an import that still waits for its run is saved with its own.
 
 #### `importConfigJSON(event)`
 *   **Responsibility**: Processes an imported JSON file.
-*   **Validation**: Verifies that the JSON contains valid arrays for `doctors`, `offData`, and `extraSlotsData` to prevent crashes. Names in `offData` are cleaned the same way as the doctor list; a name that is not in the list is dropped and shown in a warning after the run. `realDays` is checked strictly: each key a real date as `YYYY-MM-DD`, each value `null` or a list of duties with a name, a `type` of `night` or `duty` and a true/false `holiday`; anything else rejects the file.
+*   **Validation**: Verifies that the JSON contains valid arrays for `doctors`, `offData`, and `extraSlotsData` to prevent crashes. Names in `offData` are cleaned the same way as the doctor list; a name that is not in the list is dropped and shown in a warning after the run. `realDays` is checked strictly: each key one of the 6 days before the file's period as `YYYY-MM-DD`, each value `null` or a list of duties with a name, a `type` of `night` or `duty` and a true/false `holiday`, a doctor at most once per type; anything else rejects the file. A day left out counts as `null`.
 *   **Versioning**: Exports carry `configVersion: 2`. A file without it (version 1) stored Off Duty Period 1-based; the importer subtracts one (floor 0) so the 0-based UI shows the same real gap. A file without `inputMinNightShifts` sets the floor to 0 so older configs keep their legacy behaviour.
 *   **Overrides**: Imported `manualOverrides` are held in `pendingOverrides`, and `realDays` in `pendingDays`, and adopted only when the next solver run commits; the overrides are then re-validated (see the override pipeline below).
 *   **Syncing**: Restores variables, fills in input fields and checkboxes, triggers layout redrawing, and runs the solver.

@@ -74,6 +74,34 @@ const reset = (w, docs) => {
         assert.strictEqual(names(10)[0], free);
     });
 
+    await test('a saved file holds the edits the next run will apply, not those of the last one', async () => {
+        const saved = () => snap(w, 'getCurrentConfig()').manualOverrides;
+        reset(w);
+        await w.generateSchedule();
+        const jan = { 5: { 0: edit(5) } };
+        assert.deepStrictEqual(saved(), jan);
+        setInput(w, 'inputYear', '');
+        assert.deepStrictEqual(saved(), jan, 'an empty year is no other month');
+        setInput(w, 'inputYear', '2026');
+        setInput(w, 'inputMonth', '2');
+        assert.deepStrictEqual(saved(), {}, 'January edits would land on February days');
+        await failQuota();
+        assert.deepStrictEqual(saved(), {});
+
+        // An import that was refused still waits: its edits, then the run that takes them
+        const cfg = snap(w, 'getCurrentConfig()');
+        cfg.manualOverrides = { 10: { 0: 'B' } };
+        await importJSON(w, cfg);
+        assert.deepStrictEqual(snap(w, 'manualOverrides'), jan, 'the import must be refused');
+        assert.deepStrictEqual(saved(), { 10: { 0: 'B' } });
+        setInput(w, 'inputSinglePoolQuota', '');
+        const run = w.generateSchedule();
+        assert.deepStrictEqual(saved(), { 10: { 0: 'B' } });
+        await run;
+        assert.strictEqual(names(10)[0], 'B');
+        assert.deepStrictEqual(saved(), { 10: { 0: 'B' } });
+    });
+
     await test('S2 removeDoctor after a failed run keeps the edit until a run commits', async () => {
         reset(w);
         await w.generateSchedule();

@@ -36,19 +36,23 @@ const shiftConfig = (over = {}) => ({
     checkboxes: { chkShiftBased: true, chkAllowBlankDays: true, ...over.checkboxes },
 });
 
-const runRoster = (cfg) =>
+const RUNNER = path.join(__dirname, '..', 'run-roster.js');
+// `breakApp` runs in the page before the runner gets hold of it
+const runRoster = (cfg, breakApp) =>
     new Promise((resolve) => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'roster-'));
         const file = path.join(dir, 'config.json');
         fs.writeFileSync(file, JSON.stringify(cfg));
-        execFile(
-            process.execPath,
-            [path.join(__dirname, '..', 'run-roster.js'), file],
-            (err, stdout, stderr) => {
-                fs.rmSync(dir, { recursive: true });
-                resolve({ code: err ? err.code : 0, out: stdout + stderr });
-            }
-        );
+        const script = `
+            const harness = require(${JSON.stringify(path.join(__dirname, 'domHarness'))});
+            const load = harness.loadApp;
+            harness.loadApp = () => load().then((w) => (w.eval(${JSON.stringify(breakApp)}), w));
+            require(${JSON.stringify(RUNNER)});`;
+        const args = breakApp ? ['-e', script, '--', 'run-roster.js', file] : [RUNNER, file];
+        execFile(process.execPath, args, (err, stdout, stderr) => {
+            fs.rmSync(dir, { recursive: true });
+            resolve({ code: err ? err.code : 0, out: stdout + stderr });
+        });
     });
 
 (async () => {
@@ -198,8 +202,10 @@ const runRoster = (cfg) =>
         assert.strictEqual(code, 0);
     });
 
+    const realDays = { '2026-01-31': [{ name: 'A', type: 'night', holiday: false }] };
+    const off = (date, names) => shiftConfig({ offData: [{ id: 1, date, names }] });
+
     await test('run-roster.js fails on every request it could not honour', async () => {
-        const off = (date, names) => shiftConfig({ offData: [{ id: 1, date, names }] });
         const cases = {
             good: [off('5-7', 'A'), 0, 'SELF-CHECK OK'],
             unknownName: [off('5', 'a'), 1, 'ไม่อยู่ในรายชื่อ'],
@@ -221,14 +227,7 @@ const runRoster = (cfg) =>
                 'manual edit',
             ],
             // Only A can work on the 1st, and not in the morning after that night
-            nightBefore: [
-                {
-                    ...off('1', 'B, C, D, E, F'),
-                    realDays: { '2026-01-31': [{ name: 'A', type: 'night', holiday: false }] },
-                },
-                0,
-                ' 1 Sun* | ขาด | A |',
-            ],
+            nightBefore: [{ ...off('1', 'B, C, D, E, F'), realDays }, 0, ' 1 Sun* | ขาด | A |'],
             nightNotCounted: [off('1', 'B, C, D, E, F'), 0, ' 1 Sun* | A |'],
         };
         const results = await Promise.all(Object.values(cases).map(([cfg]) => runRoster(cfg)));
@@ -242,6 +241,22 @@ const runRoster = (cfg) =>
             /นับเวร.*31\/01\/2569\nแพทย์ที่ไม่มีเวรในช่วงนั้น: B, C, D, E, F\n/
         );
         assert.match(notCounted.out, /ต้องตรวจวันพักกับดึกต่อเช้าช่วงต้นเดือนเอง/);
+    });
+
+    await test('run-roster.js checks the night before the first day on its own', async () => {
+        const cfg = { ...off('1', 'B, C, D, E, F'), realDays };
+        // An app that forgot that night puts A in the morning: the runner has to notice
+        const broken = await runRoster(cfg, 'buildCarryOver = () => null');
+        assert.match(broken.out, / 1 Sun\* \| A \|/);
+        assert.match(broken.out, /SELF-CHECK FAIL\nA ลงดึกต่อเช้าวันที่ 1\n/);
+        assert.strictEqual(broken.code, 1);
+    });
+
+    await test('run-roster.js says why the app refused a file', async () => {
+        const march = shiftConfig({ inputs: { inputMonth: '3' } });
+        const refused = await runRoster({ ...march, realDays });
+        assert.strictEqual(refused.code, 1);
+        assert.match(refused.out, /realDays has 2026-01-31, allowed are 2026-02-23, 2026-02-24/);
     });
 
     await sleep(0);

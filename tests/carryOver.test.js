@@ -496,6 +496,7 @@ const { loadApp, reset, settle, setInput, snap, importJSON } = require('./domHar
         assert.ok(ticked(), 'the same roster came back');
         saved.checkboxes.chkContinueRoster = true;
         saved.inputs.inputMonth = '11';
+        delete saved.realDays; // the days before December
         await importJSON(w, saved);
         assert.ok(!ticked(), 'November was never ticked');
     });
@@ -561,7 +562,8 @@ const { loadApp, reset, settle, setInput, snap, importJSON } = require('./domHar
 
         // Two of the six days were not counted: they stay out, whatever this page has for them
         await december(['E', 'D', 'C', 'B', 'A']);
-        file.realDays['2026-12-28'] = file.realDays['2026-12-29'] = null;
+        file.realDays['2026-12-28'] = null;
+        delete file.realDays['2026-12-29'];
         await importJSON(w, file);
         assert.deepStrictEqual(
             told(),
@@ -621,10 +623,15 @@ const { loadApp, reset, settle, setInput, snap, importJSON } = require('./domHar
     });
 
     await test('a file saved without a period says nothing about the days before it', async () => {
-        await december();
+        const dec = await december();
         setInput(w, 'inputStartDate', '');
+        setInput(w, 'inputEndDate', '');
         await change('chkCustomDateRange', true);
-        assert.ok(!('realDays' in save()));
+        const file = save();
+        assert.deepStrictEqual(file.realDays, {});
+        await importJSON(w, file); // opens, and leaves what this page has ticked
+        await range('2027-01-01', '2027-01-31');
+        assert.deepStrictEqual(told(), lastSix(dec));
     });
 
     await test('a partial result without config does not throw and carries nothing', async () => {

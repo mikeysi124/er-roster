@@ -1237,18 +1237,13 @@ function buildCarryOver(days, start) {
     return { dutiesByDoctor, dates };
 }
 
-// For a saved file: the 6 days before the period in the inputs, null where the next run would count
-// nothing. Read from the inputs, as the roster on screen is an older one while a run goes on or after
-// one was refused.
-function daysForFile() {
-    const value = (id) => document.getElementById(id)?.value;
-    const year = parseInt(value('inputYear'));
-    const start = isCustomDateRange
-        ? parseISODate(value('inputStartDate'))
-        : new Date(year > 2500 ? year - 543 : year, parseInt(value('inputMonth')) - 1, 1);
-    if (isNaN(start)) return undefined; // no period filled in
-    const days = tickedDays();
-    return Object.fromEntries(daysBefore(isoLocal(start)).map((day) => [day, days[day] || null]));
+// The same 6 days for the period in a saved config, none while no period is filled in
+function daysBeforePeriod({ inputs, checkboxes }) {
+    const year = parseInt(inputs.inputYear);
+    const start = checkboxes.chkCustomDateRange
+        ? parseISODate(inputs.inputStartDate)
+        : new Date(year > 2500 ? year - 543 : year, parseInt(inputs.inputMonth) - 1, 1);
+    return isNaN(start) ? [] : daysBefore(isoLocal(start));
 }
 
 function parseUIConfig() {
@@ -5613,13 +5608,11 @@ window.closeManualModal = function () {
 // ====== CONFIG EXPORT & IMPORT ======
 // The full saved-config object: data globals plus every input and checkbox.
 function getCurrentConfig() {
-    return {
+    const config = {
         doctors: doctors,
         offData: offData,
         extraSlotsData: extraSlotsData,
         configVersion: 2,
-        manualOverrides: manualOverrides,
-        realDays: daysForFile(),
         quota: quota,
         inputs: {
             inputMonth: document.getElementById('inputMonth')?.value || '',
@@ -5661,6 +5654,14 @@ function getCurrentConfig() {
                 document.getElementById('chkAllowExtraNightDoctor')?.checked ?? true,
         },
     };
+    // These two are what the next run will use. The roster on screen is an older one while a run goes
+    // on or after one was refused, maybe of another month, whose edits that run drops.
+    const days = daysBeforePeriod(config);
+    const ticked = tickedDays();
+    config.realDays = Object.fromEntries(days.map((day) => [day, ticked[day] || null]));
+    const moved = days.length > 0 && overridesPeriod !== null && overridesPeriod !== periodKey();
+    config.manualOverrides = pendingOverrides ?? (moved ? {} : manualOverrides);
+    return config;
 }
 
 window.exportConfigJSON = function () {
@@ -5774,17 +5775,28 @@ function sanitizeConfig(raw) {
         });
     }
     if (raw.realDays != null) {
-        // Dropping an unreadable day or duty would lift a rest rule without a word: refuse the file
+        // Dropping a day or duty would lift a rest rule without a word: refuse the file instead
+        const days = daysBeforePeriod({
+            inputs: { ...emitted.inputs, ...config.inputs },
+            checkboxes: { ...emitted.checkboxes, ...config.checkboxes },
+        });
+        const stray = Object.keys(raw.realDays).find((day) => !days.includes(day));
+        if (stray != null)
+            return { ok: false, error: `realDays has ${stray}, allowed are ${days.join(', ')}` };
         const readable = (d) =>
             isObj(d) &&
             sanitizeName(scalar(d.name)) &&
             ['night', 'duty'].includes(d.type) &&
             typeof d.holiday === 'boolean';
+        const once = (duties) =>
+            new Set(duties.map((d) => `${d.type} ${sanitizeName(d.name)}`)).size === duties.length;
         config.realDays = {};
-        for (const [day, duties] of Object.entries(raw.realDays)) {
-            const ok = duties === null || (Array.isArray(duties) && duties.every(readable));
-            if (!ok || isoLocal(parseISODate(day)) !== day)
-                return { ok: false, error: `realDays is unreadable at ${day}` };
+        for (const day of days) {
+            const duties = raw.realDays[day] ?? null; // left out: not counted, on whatever page
+            const ok =
+                duties === null ||
+                (Array.isArray(duties) && duties.every(readable) && once(duties));
+            if (!ok) return { ok: false, error: `realDays is unreadable at ${day}` };
             config.realDays[day] =
                 duties &&
                 duties.map((d) => ({

@@ -8,6 +8,12 @@ const { loadApp, reset, settle, snap, importJSON, runner } = require('./domHarne
     const state = () => snap(w, '({ doctors, offData, extraSlotsData, manualOverrides })');
     const errors = () => w.toasts.filter((t) => t.isError).map((t) => t.msg);
     const rejectedMsg = () => w.eval('translations.en.importInvalid');
+    // The days before the January 2026 of reset(), the last one as given
+    const daysWith = (last) =>
+        Object.fromEntries(
+            [26, 27, 28, 29, 30, 31].map((n) => [`2025-12-${n}`, n === 31 ? last : null])
+        );
+    const night = { name: 'A', type: 'night', holiday: false };
 
     await test('a value of the wrong type is rejected and nothing changes', async () => {
         const bad = [
@@ -18,13 +24,22 @@ const { loadApp, reset, settle, snap, importJSON, runner } = require('./domHarne
             { inputs: 'x' },
             // A day or duty the app cannot read would lift a rest rule without a word
             { realDays: [] },
-            { realDays: { '31/12/2026': [] } },
-            { realDays: { '2026-02-30': [] } },
-            { realDays: { '2026-12-31': {} } },
-            { realDays: { '2026-12-31': ['A'] } },
-            { realDays: { '2026-12-31': [{ type: 'night', holiday: false }] } },
-            { realDays: { '2026-12-31': [{ name: 'A', type: 'Night', holiday: false }] } },
-            { realDays: { '2026-12-31': [{ name: 'A', type: 'night' }] } },
+            { realDays: daysWith({}) },
+            { realDays: daysWith(['A']) },
+            { realDays: daysWith([{ ...night, name: undefined }]) },
+            { realDays: daysWith([{ ...night, type: 'Night' }]) },
+            { realDays: daysWith([{ ...night, holiday: undefined }]) },
+            { realDays: daysWith([night, { ...night, name: ' A ', holiday: true }]) },
+            // Only the six days before the period, that of the file if it gives one
+            { realDays: { ...daysWith([night]), '2026-01-31': null } },
+            { realDays: { ...daysWith(undefined), '31/12/2025': [night] } },
+            { realDays: { 'NaN-NaN-NaN': null } },
+            { realDays: daysWith([night]), inputs: { inputMonth: '2' } },
+            {
+                realDays: daysWith([night]),
+                inputs: { inputStartDate: '2026-01-02' },
+                checkboxes: { chkCustomDateRange: true },
+            },
             [],
             null,
             7,
@@ -201,7 +216,7 @@ const { loadApp, reset, settle, snap, importJSON, runner } = require('./domHarne
                 doctors: ['X', 'Y', 'Z'],
                 inputs: { inputDefaultSlots: '1' },
                 checkboxes: { chkAllowBlankDays: false },
-                realDays: { '2025-12-31': [{ name: 'A', type: 'duty', holiday: false }] },
+                realDays: daysWith([night]),
             });
         } finally {
             console.error = realErr;
@@ -266,18 +281,20 @@ const { loadApp, reset, settle, snap, importJSON, runner } = require('./domHarne
     });
 
     await test('names in the days before the period are cleaned like the doctor list', () => {
-        const duty = (name) => ({ name, type: 'night', holiday: true });
+        reset(w);
+        const duty = (name, type = 'night') => ({ name, type, holiday: true });
         const { config } = w.sanitizeConfig({
             doctors: [' A  B ', 'C'],
-            realDays: {
-                '2026-12-31': [{ ...duty(' A  B '), extra: 1 }, duty('Left')],
-                '2026-12-30': null,
-            },
+            realDays: daysWith([
+                { ...duty(' A  B '), extra: 1 },
+                duty('A B', 'duty'), // an afternoon and the night after it
+                duty('Left'),
+            ]),
         });
-        assert.deepStrictEqual(JSON.parse(JSON.stringify(config.realDays)), {
-            '2026-12-31': [duty('A B'), duty('Left')], // who left still has old duties
-            '2026-12-30': null,
-        });
+        assert.deepStrictEqual(
+            JSON.parse(JSON.stringify(config.realDays)),
+            daysWith([duty('A B'), duty('A B', 'duty'), duty('Left')]) // who left still has old duties
+        );
     });
 
     await test('F6: only keys getCurrentConfig emits survive; values are coerced', () => {

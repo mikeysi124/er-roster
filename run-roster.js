@@ -2,8 +2,9 @@
 //   node run-roster.js <config.json>
 // The config is the file the app's "Export Config" button writes. Doctor names in it, realDays
 // included, must be codes (A, B, C), never real names: whatever runs this script reads what it prints.
-// realDays holds the duties of the 6 days before the first one: { "2026-12-31": [{ "name": "A",
-// "type": "night" or "duty", "holiday": false }] }. The rest and night-to-morning rules count them.
+// realDays holds the duties of the 6 days before the first one and of no other day: { "2026-12-31":
+// [{ "name": "A", "type": "night" or "duty", "holiday": false }] }, each doctor once a type. The rest
+// rules count them. Leave out a day not known, [] is a day nobody worked.
 // Runs the real app through tests/domHarness.js, prints the table and re-checks on its own:
 // off requests, one duty a day, no morning after a night, the night cap.
 // shortcut: 3-shift mode and off dates as day numbers or ranges only, extend for dd/mm/yyyy
@@ -23,7 +24,8 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
     const g = snap(w, 'globalResult');
     const rc = g && snap(w, 'resultConfig()');
     if (!g || !rc.isShiftBased) {
-        console.log(g ? 'โหมด 3 ผลัดเท่านั้น' : 'NO SCHEDULE', JSON.stringify(w.toasts));
+        const { error = '' } = w.eval('sanitizeConfig')(cfg);
+        console.log(g ? 'โหมด 3 ผลัดเท่านั้น' : 'NO SCHEDULE', error, JSON.stringify(w.toasts));
         process.exit(1);
     }
     w.toasts.filter((t) => t.isError).forEach((t) => console.log('แอปเตือน:', t.msg));

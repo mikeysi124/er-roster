@@ -289,6 +289,7 @@ function runTest5() {
         doctors = ['Alice', 'Bob'];
         offData = [];
         manualOverrides = { 3: { 0: 'Bob' } };
+        pendingOverrides = null; // the import of TEST 4 had its run
         mockDOM['inputMonth'].value = '6';
 
         // Export

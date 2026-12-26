@@ -1,6 +1,7 @@
 // Random rosters, two months in a row, judged by the rules as written here, never by the app's own checks.
 // Three things fail: a rule that may not bend, a bent rule the app does not report, and a bent rule or
-// an empty slot that one other doctor could have taken without breaking anything.
+// an empty slot that one other doctor could have taken without breaking anything. So does a report of a
+// bent rule that nobody bent. Not judged: whether a locked day has exactly one pool doctor.
 const assert = require('assert');
 const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness');
 
@@ -102,12 +103,20 @@ function judge(c, before, { rows, relaxations }) {
         const locked = k + 1 <= c.lockTo;
         names.forEach((doc, slot) => {
             const team = names.filter((n, s) => s !== slot && c.docs.includes(n));
-            const later = days.slice(i + 1, i + 1 + Math.max(c.gap, 1));
+            // a later duty of d would break a rule if d took this slot as well
+            const tooSoon = (d) => {
+                const swapped = days.with(i, { ...days[i], names: names.with(slot, d) });
+                return days.slice(i + 1, i + 1 + Math.max(c.gap, 1)).some((row, n) => {
+                    const bent = (all) =>
+                        broken(c, all, i + 1 + n, row.names.indexOf(d), d, []).length;
+                    return row.names.includes(d) && bent(swapped) > bent(days);
+                });
+            };
             const inPool = (d) => c.pool.includes(d);
             const better = c.docs.find(
                 (d) =>
                     broken(c, days, i, slot, d, team).length === 0 &&
-                    !later.some((row) => row.names.includes(d)) &&
+                    !tooSoon(d) &&
                     !(c.nightCap && slot === 2 && nights(d) >= c.nightCap) &&
                     // a locked day takes one pool doctor, so a second one is not a free swap
                     !(locked && inPool(d) && !inPool(doc) && team.some(inPool))
@@ -121,11 +130,22 @@ function judge(c, before, { rows, relaxations }) {
                 const reported = relaxations.some(
                     (r) => r.day === k + 1 && r.kind === rule && r.doctors.includes(doc)
                 );
-                if (!MAY_BEND.includes(rule)) problems.push(`${where} ${doc}: ${rule}`);
+                if (c.blank || !MAY_BEND.includes(rule)) problems.push(`${where} ${doc}: ${rule}`);
                 else if (!reported) problems.push(`${where} ${doc}: ${rule}, not reported`);
                 else if (better) problems.push(`${where} ${doc}: ${rule}, ${better} was free`);
             });
         });
+    });
+    relaxations.forEach(({ day, slot, kind }) => {
+        const { names } = rows[day - 1];
+        const team = names.filter((n, s) => s !== slot && c.docs.includes(n));
+        if (
+            MAY_BEND.includes(kind) &&
+            !broken(c, days, before.length + day - 1, slot, names[slot], team).includes(kind)
+        )
+            problems.push(
+                `${rows[day - 1].date} slot ${slot} ${names[slot]}: ${kind} reported, not bent`
+            );
     });
     return problems;
 }

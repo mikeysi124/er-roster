@@ -156,7 +156,7 @@ graph TD
     L5 -->|Empty?| Shortage[Force Shortage - Absolute Dead-End]
 ```
 
-The levels are cumulative; each one drops one more rule from the previous level (verified against `generateSingleScheduleCandidate` in `app.js`). **The cascade runs only when Allow Blank Days is OFF**; with it ON, an empty level 1 pool leaves a shortage.
+Levels 1 to 5 are cumulative; each one drops one more rule from the previous level (verified against `generateSingleScheduleCandidate` in `app.js`). The step before level 3 is not: the hold it releases is back on for levels 3 and 4. **The cascade runs only when Allow Blank Days is OFF**; with it ON, an empty level 1 pool leaves a shortage.
 
 *   **Level 1 (`strictOk`)**: Not already working today, not off today or (standard mode) the day before an off day, no night-to-morning clash, rest gap (`offDutyPeriod`) respected, no consecutive holiday duty, no conflict with a doctor already chosen today. Doctors reserved for the locked special rule are also held back.
 *   **Level 2**: Drops the rest-gap and consecutive-holiday rules (recorded as `spacing`). In floor mode the rest gap stays enforced and only holiday spacing is dropped.
@@ -243,7 +243,7 @@ Whenever the cascade picks a doctor at level 2 or deeper, the candidate records,
 
 `buildCarryOver(result)` records, per doctor, the duties in the last 6 days of a result (the longest gap the UI allows, because the next period may set a longer one) as `{ date, type: 'night' | 'duty', holiday }`. A result shorter than that also hands on the duties it was given itself, as long as they fall in those 6 days. It is rebuilt from the **live schedule**, so manual edits are included, and also stored on `globalResult.carryOver` after overrides are applied.
 
-`parseUIConfig` keeps the record of every roster made since the page was opened in `carryByLastDay`, under its last date, and passes on the one for the day right before the new period, if the doctor set (sorted) is identical. Otherwise nothing is carried. One record is not enough: month and year are separate fields and each change makes a roster, so going from December to January passes through a month nobody asked for. It feeds the rest gap on every day the gap reaches and, on day 1, the holiday-adjacency rule and, in shift mode, the night-to-morning rule; `validateEdits` reads the same record.
+`parseUIConfig` keeps the record of every roster made since the page was opened in `carryByLastDay`, under its last date, and passes on the one for the day right before the new period, if the doctor set (sorted) is identical. Otherwise nothing is carried. One record is not enough: month and year are separate fields and each change makes a roster, so going from December to January passes through a month nobody asked for. Overlapping custom ranges are not merged: only the latest roster that ended the day before counts, with the days it covers. It feeds the rest gap on every day the gap reaches and, on day 1, the holiday-adjacency rule and, in shift mode, the night-to-morning rule; `validateEdits` reads the same record.
 
 ### 9. Determinism
 

@@ -204,6 +204,17 @@ const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
         assert.ok(!names(rows()[0]).includes(last), 'January forgotten');
     });
 
+    await test('a doctor named __proto__ does not wipe what the others carry', async () => {
+        reset(w, ['A', 'B', '__proto__']);
+        setInput(w, 'inputDefaultSlots', '1');
+        setInput(w, 'chkAllowBlankDays', true);
+        await gen(1);
+        const last = names(rows()[30])[0];
+        await gen(2);
+        assert.ok(snap(w, 'globalResult.config.carryOver'), 'January forgotten');
+        assert.ok(!names(rows()[0]).includes(last), `${last} worked Jan 31 and Feb 1`);
+    });
+
     await test('a changed doctor list still carries nothing', async () => {
         await december();
         await change('inputMonth', '1');

@@ -1174,7 +1174,7 @@ function buildCarryOver(result) {
     const { schedule, dates, config: c, doctors: docs } = result;
     const keep = 6; // the longest rest gap the UI allows: the next period may set a longer one
     const last = isoLocal(dates[dates.length - 1]);
-    const dutiesByDoctor = {};
+    const dutiesByDoctor = Object.create(null); // in a plain object a doctor named __proto__ gets no key
     docs.forEach((d) => {
         // A period shorter than that also hands on what it was given
         dutiesByDoctor[d] = (c.carryOver?.dutiesByDoctor[d] || []).filter(
@@ -1727,6 +1727,8 @@ function parseUIConfig() {
     // Carry over from the live displayed result (it includes manual edits), for the same doctors.
     // Every period shown so far stays on record under its last day: month and year change one at a
     // time, so a roster for some other month can come between two neighbours.
+    // shortcut: overlapping custom ranges are not merged, the latest roster that ended the day before
+    // counts alone. Merge them day by day once people redo parts of a period
     const prev = globalResult;
     const periodStart = scheduleDates[0] ? isoLocal(scheduleDates[0]) : null;
     const carryByLastDay = { ...prev?.config?.carryByLastDay };

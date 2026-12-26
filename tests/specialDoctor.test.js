@@ -163,8 +163,10 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
             lockAllMonth('S');
             const rows = await roster();
             if (conflicts) assert.deepStrictEqual(together(rows, ['A', 'S']), []);
+            assert.ok(!rows.flat().includes(SHORT), 'empty slot');
             kept.push(rows.filter((n) => n.includes('S')).length);
         }
+        assert.ok(kept[0] > 0, 'S never on duty');
         assert.strictEqual(
             kept[1],
             kept[0],

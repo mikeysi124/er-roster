@@ -3039,6 +3039,8 @@ function periodKey() {
     const year = parseInt(document.getElementById('inputYear').value);
     return `${parseInt(document.getElementById('inputMonth').value)}-${year > 2500 ? year - 543 : year}`;
 }
+// The inputs name another period than the roster on screen: its run goes on or was refused
+const otherPeriod = () => overridesPeriod !== null && overridesPeriod !== periodKey();
 
 let isCalculating = false;
 let regenPending = false;
@@ -5659,8 +5661,8 @@ function getCurrentConfig() {
     const days = daysBeforePeriod(config);
     const ticked = tickedDays();
     config.realDays = Object.fromEntries(days.map((day) => [day, ticked[day] || null]));
-    const moved = days.length > 0 && overridesPeriod !== null && overridesPeriod !== periodKey();
-    config.manualOverrides = pendingOverrides ?? (moved ? {} : manualOverrides);
+    const dropped = days.length > 0 && otherPeriod();
+    config.manualOverrides = pendingOverrides ?? (dropped ? {} : manualOverrides);
     return config;
 }
 
@@ -5676,7 +5678,12 @@ window.exportConfigJSON = function () {
     dlAnchorElem.click();
     dlAnchorElem.remove();
 
-    showToast(currentLang === 'th' ? 'ส่งออกการตั้งค่าสำเร็จ!' : 'Config exported successfully!');
+    if (pendingOverrides || otherPeriod())
+        showToast(translations[currentLang].exportNotOnScreen, true);
+    else
+        showToast(
+            currentLang === 'th' ? 'ส่งออกการตั้งค่าสำเร็จ!' : 'Config exported successfully!'
+        );
 };
 
 // Validate and coerce an imported config. Pure: it never touches app state, so a bad file

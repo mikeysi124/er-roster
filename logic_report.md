@@ -251,7 +251,7 @@ These duties feed the rest gap on every day the gap reaches and, on day 1, the h
 
 `renderCarryNote()` says above the coverage band which days were counted and which doctors have no duty on record (only on the days counted, when the record holds nothing before them, as after an import), that the roster differs from the ticked one on the days they share, or that it continues from none. A roster left without the tick that ran up to this period is offered with a button (`countPreviousRoster()`), the start-up sample aside. The button puts its days before this period on record, except those a ticked roster already has.
 
-The exported config holds, as `realDays`, those 6 days as the roster counted them, with `null` for a day it did not count. An import puts them on the page's record in place of what it had for them, so the same roster comes back on a fresh page and on one with other ticked rosters. The tick is not saved: tick the imported roster before going on to the next month. Files saved before this have no `realDays`, and the page's own record counts.
+The exported config holds, as `realDays`, those 6 days as the next run will count them, with `null` for a day it will not. An import puts them on the page's record in place of what it had for them, so the same roster comes back on a fresh page and on one with other ticked rosters. The tick is not saved: tick the imported roster before going on to the next month. Files saved before this have no `realDays`, and the page's own record counts.
 
 Known limit: duties after the period are not looked at, so remaking the end of a month does not see a next month that is already final.
 
@@ -434,7 +434,7 @@ Here is a detailed breakdown of the functions in `app.js`:
       }
     }
     ```
-*   **Edits and earlier days**: `manualOverrides` and `realDays` are the ones the next solver run will use. While a run goes on or after one was refused, the roster on screen is an older one: its edits are left out if the inputs name another period, and an import that still waits for its run is saved with its own.
+*   **Edits and earlier days**: `manualOverrides` and `realDays` are the ones the next solver run will use. While a run goes on or after one was refused, the roster on screen is an older one: its edits are left out if the inputs name another period, and an import that still waits for its run is saved with its own. The toast after the export then says that the file is not the roster on screen.
 
 #### `importConfigJSON(event)`
 *   **Responsibility**: Processes an imported JSON file.

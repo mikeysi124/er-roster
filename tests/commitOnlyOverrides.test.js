@@ -102,6 +102,35 @@ const reset = (w, docs) => {
         assert.deepStrictEqual(saved(), { 10: { 0: 'B' } });
     });
 
+    await test('an export says when the roster on screen is not the one in the file', async () => {
+        w.HTMLAnchorElement.prototype.click = () => {}; // jsdom cannot download
+        const said = () => {
+            w.toasts.length = 0;
+            w.exportConfigJSON();
+            return w.toasts[0].msg;
+        };
+        reset(w);
+        await w.generateSchedule();
+        const jan = { 5: { 0: edit(5) } };
+        const screen = snap(w, 'globalResult.schedule');
+        assert.match(said(), /exported successfully/);
+        setInput(w, 'inputMonth', '2');
+        await failQuota();
+        assert.match(said(), /not the roster on screen/);
+        // Going straight back to that month brings its roster and edits into the file again
+        setInput(w, 'inputMonth', '1');
+        setInput(w, 'inputSinglePoolQuota', '');
+        await w.generateSchedule();
+        assert.match(said(), /exported successfully/);
+        assert.deepStrictEqual(snap(w, 'globalResult.schedule'), screen);
+        const file = snap(w, 'getCurrentConfig()');
+        assert.deepStrictEqual(file.manualOverrides, jan);
+
+        file.inputs.inputSinglePoolQuota = 'A:1';
+        await importJSON(w, file); // refused, so it waits while the older roster stays
+        assert.match(said(), /not the roster on screen/);
+    });
+
     await test('S2 removeDoctor after a failed run keeps the edit until a run commits', async () => {
         reset(w);
         await w.generateSchedule();

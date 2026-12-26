@@ -1725,27 +1725,32 @@ function parseUIConfig() {
     }
 
     // Carry over from the live displayed result (it includes manual edits), for the same doctors.
-    // The same period again keeps its own carry-in; the day right after the result builds a fresh one.
+    // Every period shown so far stays on record under its last day: month and year change one at a
+    // time, so a roster for some other month can come between two neighbours.
     const prev = globalResult;
     const periodStart = scheduleDates[0] ? isoLocal(scheduleDates[0]) : null;
-    let carryOver = null;
+    const carryByLastDay = { ...prev?.config?.carryByLastDay };
     // A partial result (no config/dates/doctors) has nothing to carry; never let it throw here.
     if (
         prev &&
         prev.config &&
         Array.isArray(prev.doctors) &&
         Array.isArray(prev.dates) &&
-        prev.dates.length > 0 &&
-        periodStart &&
-        [...prev.doctors].sort().join('\u0000') === [...doctors].sort().join('\u0000')
+        prev.dates.length > 0
     ) {
-        const gap = dayDiff(isoLocal(prev.dates[prev.dates.length - 1]), periodStart);
-        if (gap === 1) carryOver = buildCarryOver(prev);
-        else if (periodStart === isoLocal(prev.dates[0])) carryOver = prev.config.carryOver || null;
+        carryByLastDay[isoLocal(prev.dates[prev.dates.length - 1])] = buildCarryOver(prev);
     }
+    const dayBefore = Object.keys(carryByLastDay).find((last) => dayDiff(last, periodStart) === 1);
+    const handedOn = dayBefore ? carryByLastDay[dayBefore] : null;
+    const nameKey = (names) => [...names].sort().join('\u0000');
+    const carryOver =
+        handedOn && nameKey(Object.keys(handedOn.dutiesByDoctor)) === nameKey(doctors)
+            ? handedOn
+            : null;
 
     const configObj = {
         carryOver,
+        carryByLastDay,
         periodStart,
         year,
         month,
@@ -2216,6 +2221,12 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
     const relaxations = [];
     let maxSlotsFound = 0;
 
+    // Each doctor's forbidden partners
+    const foesOf = new Map(
+        doctors.map((doc) => [doc, new Set(doctors.filter((other) => areConflicting(doc, other)))])
+    );
+    const fewestFoesFirst = [...doctors].sort((a, b) => foesOf.get(a).size - foesOf.get(b).size);
+
     // Pre-calculate remaining quotas vs remaining slots for probabilistic blank spacing
     let remainingRoleSlots = {};
     let remainingRoleQuotas = {};
@@ -2448,28 +2459,83 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
             // In floor mode the rest rule is never relaxed (spec 5.4)
             const floorMode = (config.minNightShifts || 0) > 0;
 
-            // Hard rules shared by the normal pick (cascade level 1) and the special-doctor pick
-            const strictOk = (doc, slotIdx) => {
-                if (chosenToday.includes(doc)) return false;
+            // Every hard rule except spacing, for doc joining team
+            const pairOk = (doc, slotIdx, team = chosenToday) => {
+                if (team.includes(doc)) return false;
+                if (floorMode && restBroken(doc)) return false;
                 if (isBlockedByOffRequest(doc, slotIdx) || isBlockedByNightToMorning(doc, slotIdx))
                     return false;
-                if (restBroken(doc) || holidayAdjacent(doc)) return false;
-                return !chosenToday.some((otherDoc) => areConflicting(doc, otherDoc));
+                return !team.some((otherDoc) => foesOf.get(doc).has(otherDoc));
+            };
+            // Hard rules shared by the normal pick (cascade level 1) and the special-doctor pick
+            const strictOk = (doc, slotIdx, team) =>
+                pairOk(doc, slotIdx, team) && !restBroken(doc) && !holidayAdjacent(doc);
+            // Role, quota ceiling and night cap: never relaxed
+            const canTake = (doc, slotIdx) => {
+                if (roleBased && (doctorRoles[doc] || 'Default') !== daySlotsList[slotIdx])
+                    return false;
+                const key = getQuotaKey(doc, config);
+                if (quota[key] !== undefined && tCounts[doc] >= quota[key]) return false;
+                return !isNightCapped(doc, slotIdx);
             };
 
-            if (useSpecialRule && specialRuleDays.has(day) && specialDocs.length > 0) {
-                let availableSpecial = specialDocs.filter((doc) => {
-                    // 1. Hard Quota Ceiling
-                    const key = getQuotaKey(doc, config);
-                    if (quota[key] !== undefined && tCounts[doc] >= quota[key]) return false;
-                    // Night cap at the slot this doctor would take (the first slot of their role)
+            // One pool doctor per locked day: once one is picked, the others are held back
+            let lockToday = useSpecialRule && specialRuleDays.has(day) && specialDocs.length > 0;
+            const held = (doc, team = []) =>
+                lockToday &&
+                specialDocs.includes(doc) &&
+                (chosenSpecial
+                    ? doc !== chosenSpecial
+                    : team.some((other) => specialDocs.includes(other)));
+
+            // Who could take the slot if nobody else worked today. When it must be filled, spacing
+            // bends, and the day before off too if that leaves nobody, as in the cascade below.
+            const whoCould = (slotIdx) => {
+                const able = fewestFoesFirst.filter((doc) => canTake(doc, slotIdx));
+                if (allowBlankDays) return able.filter((doc) => strictOk(doc, slotIdx, []));
+                const free = able.filter((doc) => pairOk(doc, slotIdx, []));
+                if (free.length > 0) return free;
+                return able.filter(
+                    (doc) =>
+                        !offToday.has(doc) &&
+                        !isBlockedByNightToMorning(doc, slotIdx) &&
+                        !(floorMode && restBroken(doc))
+                );
+            };
+            // How many of today's open slots nobody could fill without a forbidden pair if doc took
+            // slotIdx (no doc: at best).
+            // shortcut: greedy, can miss a way out when forbidden pairs chain, do a full search if it shows
+            const openTo = []; // per slot, filled in by whoCould
+            const unfillable = (doc, slotIdx) => {
+                const team = doc ? [...chosenToday, doc] : [...chosenToday];
+                let count = 0;
+                for (let j = selected.length; j < slotsPerDay; j++) {
+                    if (j === slotIdx) continue;
+                    openTo[j] ??= whoCould(j);
+                    const next = openTo[j].find(
+                        (d) =>
+                            !team.some((other) => other === d || foesOf.get(d).has(other)) &&
+                            !(allowBlankDays && held(d, team))
+                    );
+                    if (next) team.push(next);
+                    else count++;
+                }
+                return count;
+            };
+            const crowdsOut = (doc, slotIdx) => {
+                const left = foesOf.get(doc).size > 0 ? unfillable(doc, slotIdx) : 0;
+                return left > 0 && left > unfillable();
+            };
+
+            if (lockToday) {
+                const availableSpecial = specialDocs.filter((doc) => {
+                    // The slot this doctor would take: the first one of their role
                     const ownSlot = Math.max(
                         0,
                         daySlotsList.indexOf(doctorRoles[doc] || 'Default')
                     );
-                    if (isNightCapped(doc, ownSlot)) return false;
                     // Same hard rules as a normal pick
-                    return strictOk(doc, 0);
+                    return canTake(doc, ownSlot) && strictOk(doc, 0) && !crowdsOut(doc, ownSlot);
                 });
 
                 if (availableSpecial.length > 0) {
@@ -2477,6 +2543,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                     chosenSpecial = availableSpecial[0];
                     specialRole = doctorRoles[chosenSpecial] || 'Default';
                 }
+                lockToday = !!chosenSpecial;
             }
 
             for (let i = 0; i < slotsPerDay; i++) {
@@ -2486,7 +2553,8 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                     specialRole === reqRole &&
                     !specialDoctorAssigned &&
                     !isNightCapped(chosenSpecial, i) &&
-                    strictOk(chosenSpecial, i)
+                    strictOk(chosenSpecial, i) &&
+                    !crowdsOut(chosenSpecial, i)
                 ) {
                     selected.push(chosenSpecial);
                     chosenToday.push(chosenSpecial);
@@ -2506,41 +2574,31 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                     const baseRoleDocs = roleBased
                         ? doctors.filter((doc) => (doctorRoles[doc] || 'Default') === reqRole)
                         : doctors;
-                    const roleDocs = baseRoleDocs.filter((doc) => {
-                        // 1. Hard Quota Ceiling
-                        const key = getQuotaKey(doc, config);
-                        if (quota[key] !== undefined) {
-                            const qVal = quota[key];
-                            if (tCounts[doc] >= qVal) return false;
-                        }
-                        if (isNightCapped(doc, i)) return false;
-                        return true;
-                    });
+                    const roleDocs = baseRoleDocs.filter((doc) => canTake(doc, i));
                     let availableDocs = [];
                     let level = 1;
+                    // Not with a minimum or quotas to meet: avoiding a pair today can cost a slot later
+                    const leavesRoom = (doc) => floorMode || hasQuotas || !crowdsOut(doc, i);
 
                     // Cascade Level 1: Strict Constraints (Ideal Case)
                     availableDocs = roleDocs.filter(
-                        (doc) =>
-                            strictOk(doc, i) &&
-                            !(chosenSpecial && specialDocs.includes(doc) && doc !== chosenSpecial)
+                        (doc) => strictOk(doc, i) && !held(doc) && leavesRoom(doc)
                     );
 
                     // Must-Fill cascade: only runs when Allow Blank Days is OFF
                     if (availableDocs.length === 0 && !allowBlankDays) {
                         // Cascade Level 2: Relax spacing / consecutive rules
                         level = 2;
-                        availableDocs = roleDocs.filter((doc) => {
-                            if (chosenToday.includes(doc)) return false;
-                            if (floorMode && restBroken(doc)) return false;
-                            if (isBlockedByOffRequest(doc, i) || isBlockedByNightToMorning(doc, i))
-                                return false;
-                            if (chosenToday.some((otherDoc) => areConflicting(doc, otherDoc)))
-                                return false;
-                            if (chosenSpecial && specialDocs.includes(doc) && doc !== chosenSpecial)
-                                return false;
-                            return true;
-                        });
+                        availableDocs = roleDocs.filter(
+                            (doc) => pairOk(doc, i) && !held(doc) && leavesRoom(doc)
+                        );
+                    }
+
+                    if (availableDocs.length === 0 && !allowBlankDays) {
+                        // Before breaking a pair, release the held pool doctors, rested ones first
+                        const free = roleDocs.filter((doc) => pairOk(doc, i) && leavesRoom(doc));
+                        const rested = free.filter((doc) => strictOk(doc, i));
+                        availableDocs = rested.length > 0 ? rested : free;
                     }
 
                     if (availableDocs.length === 0 && !allowBlankDays) {
@@ -2551,9 +2609,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                             if (floorMode && restBroken(doc)) return false;
                             if (isBlockedByOffRequest(doc, i) || isBlockedByNightToMorning(doc, i))
                                 return false;
-                            if (chosenSpecial && specialDocs.includes(doc) && doc !== chosenSpecial)
-                                return false;
-                            return true;
+                            return !held(doc);
                         });
                     }
 
@@ -2565,9 +2621,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                             if (floorMode && restBroken(doc)) return false;
                             if (offToday.has(doc) || isBlockedByNightToMorning(doc, i))
                                 return false;
-                            if (chosenSpecial && specialDocs.includes(doc) && doc !== chosenSpecial)
-                                return false;
-                            return true;
+                            return !held(doc);
                         });
                     }
 

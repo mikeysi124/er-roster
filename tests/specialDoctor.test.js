@@ -91,5 +91,100 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
         }
     });
 
+    // One doctor's forbidden partner is needed for another slot: the lock must give way, not the pair rule
+    const SHORT = '__SHORTAGE__';
+    const roster = async () => {
+        await w.generateSchedule();
+        await settle(w);
+        return snap(w, 'globalResult.schedule').map(names);
+    };
+    const lockAllMonth = (docs) => {
+        setInput(w, 'chkUseSpecialRule', true);
+        setInput(w, 'inputSpecialDocs', docs);
+        setInput(w, 'inputSpecialDays', '31');
+    };
+    const together = (rows, ...pairs) =>
+        rows.flatMap((n, i) =>
+            pairs.some(([a, b]) => n.includes(a) && n.includes(b)) ? [`${i + 1}: ${n}`] : []
+        );
+
+    for (const slots of ['R2:1, R1:1', 'R1:1, R2:1'])
+        await test(`lock: S steps aside when only their forbidden partner can fill R1 (${slots})`, async () => {
+            reset(w, ['A', 'S', 'D', 'E']);
+            setInput(w, 'inputOffDutyPeriod', '0');
+            setInput(w, 'chkRoleBased', true);
+            setInput(w, 'inputDoctorRoles', 'A:R1, S:R2, D:R2, E:R2');
+            setInput(w, 'inputDefaultRoleSlots', slots);
+            setInput(w, 'inputConflicts', 'A:S');
+            lockAllMonth('S');
+            const rows = await roster();
+            assert.deepStrictEqual(together(rows, ['A', 'S']), []);
+            assert.ok(!rows.flat().includes(SHORT), 'stepping aside left a hole');
+        });
+
+    await test('lock: with blanks allowed, S does not empty the slot of a forbidden partner', async () => {
+        reset(w, ['A', 'B', 'S', 'D', 'E']);
+        setInput(w, 'inputOffDutyPeriod', '0');
+        setInput(w, 'chkAllowBlankDays', true);
+        setInput(w, 'chkRoleBased', true);
+        setInput(w, 'inputDoctorRoles', 'A:R1, B:R1, S:R2, D:R2, E:R2');
+        setInput(w, 'inputDefaultRoleSlots', 'R2:1, R1:1');
+        setInput(w, 'inputConflicts', 'A:S, B:S');
+        lockAllMonth('S');
+        const rows = await roster();
+        assert.deepStrictEqual(together(rows, ['A', 'S'], ['B', 'S']), []);
+        assert.strictEqual(rows.flat().filter((n) => n === SHORT).length, 0, 'blank slots');
+    });
+
+    await test('lock: S has two forbidden partners and the day needs both', async () => {
+        reset(w, ['S', 'A', 'B', 'C']);
+        setInput(w, 'inputOffDutyPeriod', '0');
+        setInput(w, 'inputDefaultSlots', '3');
+        setInput(w, 'inputConflicts', 'A:S, B:S');
+        lockAllMonth('S');
+        assert.deepStrictEqual(together(await roster(), ['A', 'S'], ['B', 'S']), []);
+    });
+
+    await test('lock: a second pool doctor is used before a forbidden pair, and it is reported', async () => {
+        reset(w, ['S', 'D', 'A']);
+        setInput(w, 'inputOffDutyPeriod', '0');
+        setInput(w, 'inputConflicts', 'A:S, A:D');
+        lockAllMonth('S, D');
+        assert.deepStrictEqual(together(await roster(), ['A', 'S'], ['A', 'D']), []);
+        const kinds = new Set(snap(w, 'globalResult.relaxations').map((r) => r.kind));
+        assert.ok(kinds.has('special') && !kinds.has('conflict'), [...kinds].join());
+    });
+
+    await test('lock: a conflict that costs nobody a slot does not loosen the lock', async () => {
+        const kept = [];
+        for (const conflicts of ['', 'A:S']) {
+            reset(w, ['A', 'S', 'D', 'E', 'F', 'G']);
+            setInput(w, 'inputConflicts', conflicts);
+            lockAllMonth('S');
+            const rows = await roster();
+            if (conflicts) assert.deepStrictEqual(together(rows, ['A', 'S']), []);
+            kept.push(rows.filter((n) => n.includes('S')).length);
+        }
+        assert.strictEqual(
+            kept[1],
+            kept[0],
+            `S on duty ${kept[0]} days, ${kept[1]} with the conflict`
+        );
+    });
+
+    // S has to work with A to reach the minimum: refusing the roster would be worse than the warning
+    await test('lock: the minimum per doctor still wins over the pair rule', async () => {
+        reset(w, ['A', 'S', 'D', 'E']);
+        setInput(w, 'inputOffDutyPeriod', '0');
+        setInput(w, 'inputMinNightShifts', '5');
+        setInput(w, 'chkRoleBased', true);
+        setInput(w, 'inputDoctorRoles', 'A:R1, S:R2, D:R2, E:R2');
+        setInput(w, 'inputDefaultRoleSlots', 'R2:1, R1:1');
+        setInput(w, 'inputConflicts', 'A:S');
+        lockAllMonth('S');
+        const rows = await roster();
+        assert.ok(rows.filter((n) => n.includes('S')).length >= 5);
+    });
+
     done();
 })();

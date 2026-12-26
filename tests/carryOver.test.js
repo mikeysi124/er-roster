@@ -122,6 +122,96 @@ const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
         );
     });
 
+    // The year and the month are separate fields and each change makes its own roster, so the way from
+    // December to January passes through a month nobody asked for. December must survive the detour.
+    const change = async (id, value) => {
+        setInput(w, id, value);
+        w.document.getElementById(id).dispatchEvent(new w.Event('change', { bubbles: true }));
+        await settle(w);
+    };
+    const december = async (docs = ['A', 'B', 'C', 'D', 'E'], gap = 3) => {
+        reset(w, docs);
+        setInput(w, 'inputDefaultSlots', '1');
+        setInput(w, 'inputOffDutyPeriod', String(gap));
+        setInput(w, 'inputYear', '2026');
+        await change('inputMonth', '12');
+        return rows().map(names);
+    };
+    const restBroken = (before, after, gap) =>
+        [...before, ...after].flatMap((n, i, all) =>
+            i >= before.length && all.slice(i - gap, i).some((m) => m.includes(n[0]))
+                ? [`${n[0]} on day ${i - before.length + 1}`]
+                : []
+        );
+    const firstDay = () => snap(w, 'isoLocal(globalResult.dates[0])');
+
+    const ROUTES = {
+        'month, then year': [
+            ['inputMonth', '1'],
+            ['inputYear', '2027'],
+        ],
+        'year, then month': [
+            ['inputYear', '2027'],
+            ['inputMonth', '1'],
+        ],
+        'month stepped down one at a time, then year': [
+            ...[11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((m) => ['inputMonth', String(m)]),
+            ['inputYear', '2027'],
+        ],
+    };
+    for (const [route, steps] of Object.entries(ROUTES))
+        await test(`December still counts in January: ${route}`, async () => {
+            const dec = await december();
+            for (const [id, value] of steps) await change(id, value);
+            assert.strictEqual(firstDay(), '2027-01-01');
+            assert.ok(snap(w, 'globalResult.config.carryOver'), 'December forgotten');
+            assert.deepStrictEqual(restBroken(dec, rows().map(names), 3), []);
+        });
+
+    await test('December still counts when a custom range moves its end date first', async () => {
+        reset(w, ['A', 'B', 'C', 'D', 'E']);
+        setInput(w, 'inputDefaultSlots', '1');
+        setInput(w, 'inputOffDutyPeriod', '3');
+        setInput(w, 'chkCustomDateRange', true);
+        w.eval('isCustomDateRange = true');
+        setInput(w, 'inputStartDate', '2026-12-01');
+        await change('inputEndDate', '2026-12-31');
+        const dec = rows().map(names);
+        await change('inputEndDate', '2027-01-31');
+        await change('inputStartDate', '2027-01-01');
+        assert.strictEqual(firstDay(), '2027-01-01');
+        assert.deepStrictEqual(restBroken(dec, rows().map(names), 3), []);
+    });
+
+    await test('a manual edit on 31 December survives the detour', async () => {
+        const dec = await december();
+        const docs = ['A', 'B', 'C', 'D', 'E'];
+        const editor = docs.find((d) => !dec.slice(-4).flat().includes(d));
+        w.updateDoctorAssignment(31, 0, docs.indexOf(editor));
+        assert.deepStrictEqual(names(rows()[30]), [editor]);
+        await change('inputMonth', '1');
+        await change('inputYear', '2027');
+        const co = snap(w, 'globalResult.config.carryOver');
+        assert.deepStrictEqual(co.dutiesByDoctor[editor].pop().date, '2026-12-31');
+        assert.ok(!rows().slice(0, 3).map(names).flat().includes(editor));
+    });
+
+    await test('going back a month keeps what that month was given', async () => {
+        const last = await start();
+        await gen(2);
+        await gen(3);
+        await gen(2);
+        assert.ok(!names(rows()[0]).includes(last), 'January forgotten');
+    });
+
+    await test('a changed doctor list still carries nothing', async () => {
+        await december();
+        await change('inputMonth', '1');
+        w.eval("doctors.push('F')");
+        await change('inputYear', '2027');
+        assert.strictEqual(snap(w, 'globalResult.config.carryOver'), null);
+    });
+
     await test('a partial result without config does not throw and carries nothing', async () => {
         w.eval(`
             globalResult = {

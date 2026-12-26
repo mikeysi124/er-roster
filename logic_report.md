@@ -135,6 +135,7 @@ During standard selection (Cascade Level 1), the solver filters out doctors usin
 7.  **Holiday Spacing (`holidayAdjacent`)**: If `day` is a holiday/weekend, excludes doctors who worked on the immediately preceding holiday/weekend day (including across the period boundary on day 1).
 8.  **Special-pool hold**: On a locked day, other special-pool doctors are held back for the locked pick.
 9.  **Conflict List**: Excludes doctor `A` if doctor `B` is already scheduled on the same day and `A` is in `B`'s conflict list.
+10. **Room for the Rest of the Day (`crowdsOut`)**: Excludes a doctor if taking this slot would leave another open slot of the same day with nobody but doctors they conflict with. `unfillable` counts such slots greedily, doctors with the fewest conflicts first. The locked pick always applies this test. The normal pick skips it when quotas or a night floor are set, because keeping a pair apart today can cost a required shift later.
 
 #### B. The Must-Fill Cascade (Fallback Levels)
 If all doctors are filtered out and the slot is empty:
@@ -148,7 +149,8 @@ graph TD
     Dec -->|Yes| AssignBlank[Assign 'ขาดคน' / Shortage]
     Dec -->|No| L1[Level 1: Strict constraints]
     L1 -->|Empty?| L2[Level 2: Relax rest gap & Holiday Spacing]
-    L2 -->|Empty?| L3[Level 3: Also relax Conflicts List]
+    L2 -->|Empty?| Release[Release other special doctors, conflicts still enforced]
+    Release -->|Empty?| L3[Level 3: Also relax Conflicts List]
     L3 -->|Empty?| L4[Level 4: Also relax day-before-off]
     L4 -->|Empty?| L5[Level 5: Also release other special doctors]
     L5 -->|Empty?| Shortage[Force Shortage - Absolute Dead-End]
@@ -158,7 +160,8 @@ The levels are cumulative; each one drops one more rule from the previous level 
 
 *   **Level 1 (`strictOk`)**: Not already working today, not off today or (standard mode) the day before an off day, no night-to-morning clash, rest gap (`offDutyPeriod`) respected, no consecutive holiday duty, no conflict with a doctor already chosen today. Doctors reserved for the locked special rule are also held back.
 *   **Level 2**: Drops the rest-gap and consecutive-holiday rules (recorded as `spacing`). In floor mode the rest gap stays enforced and only holiday spacing is dropped.
-*   **Level 3**: Also drops the conflict list (`conflict`).
+*   **Before level 3**: The held-back special-pool doctors are tried with the conflict list still on, rested ones first (recorded as `special`).
+*   **Level 3**: Also drops the conflict list (`conflict`), with the special-pool hold back on.
 *   **Level 4**: Also drops the day-before-off rule (`dayBeforeOff`; the actual off day still blocks).
 *   **Level 5**: Also lets the other special-pool doctors be used (`special`). Only the safeguards below remain (plus rest in floor mode).
 *   **Absolute Safeguards (Never Disabled)**:
@@ -168,7 +171,7 @@ The levels are cumulative; each one drops one more rule from the previous level 
     4.  **Requested Day Off**: A doctor is never assigned on a day they asked off.
     5.  **Night-to-Morning Spacing (Shift-Based Mode)**: A doctor on a Night slot on Day $d-1$ never works a Morning slot on Day $d$.
 
-**Special (locked) doctor pick**: on a locked day the special doctor is chosen from `specialDocs` using the same `strictOk` hard rules as a normal pick (including the rest gap; plus quota), not by bypassing them. If no special doctor passes, the slot falls through to the normal pick and cascade. Doctors removed from the app are removed from the lock pool.
+**Special (locked) doctor pick**: on a locked day the special doctor is chosen from `specialDocs` using the same `strictOk` hard rules as a normal pick (including the rest gap; plus quota and `crowdsOut`), not by bypassing them. If no special doctor passes, the slot falls through to the normal pick and cascade. Doctors removed from the app are removed from the lock pool.
 
 10. **Heuristic Workload Balancing (`balanceShifts`)**: When enabled, the sorting of candidate doctors dynamically prioritizes those with the lowest shift counts (total, workday, or holiday) by resolving any non-zero workload difference during candidate generation (the `0.4` tolerance is used only by the `preventLongGaps` last-worked comparison). This ensures tighter, more balanced shift allocation across the pool.
 11. **Quota Density Sorting Heuristic**: To prevent late-month shortages for doctors with off requests, the sorting of candidate doctors dynamically prioritizes doctors with higher **Quota Density**:
@@ -240,7 +243,7 @@ Whenever the cascade picks a doctor at level 2 or deeper, the candidate records,
 
 `buildCarryOver(result)` records, per doctor, the duties in the last 6 days of a result (the longest gap the UI allows, because the next period may set a longer one) as `{ date, type: 'night' | 'duty', holiday }`. A result shorter than that also hands on the duties it was given itself, as long as they fall in those 6 days. It is rebuilt from the **live schedule**, so manual edits are included, and also stored on `globalResult.carryOver` after overrides are applied.
 
-`parseUIConfig` passes it to the next run only if the new period starts the day right after the previous result's last date **and** the doctor set (sorted) is identical. Otherwise it is ignored (re-running the same start date keeps that result's own carry-in). It feeds the rest gap on every day the gap reaches and, on day 1, the holiday-adjacency rule and, in shift mode, the night-to-morning rule; `validateEdits` reads the same record.
+`parseUIConfig` keeps the record of every roster made since the page was opened in `carryByLastDay`, under its last date, and passes on the one for the day right before the new period, if the doctor set (sorted) is identical. Otherwise nothing is carried. One record is not enough: month and year are separate fields and each change makes a roster, so going from December to January passes through a month nobody asked for. It feeds the rest gap on every day the gap reaches and, on day 1, the holiday-adjacency rule and, in shift mode, the night-to-morning rule; `validateEdits` reads the same record.
 
 ### 9. Determinism
 
@@ -295,7 +298,7 @@ The solver and the note renderer query the Set explicitly (`specialRuleDays.has(
 
 ### Rest and Holiday Rules Apply
 
-Locked doctors are **not** exempt from the rest gap or the consecutive-holiday rule. The special pick uses the same `strictOk` rules as a normal pick (rest gap, holiday spacing, off requests, night-to-morning, conflicts) plus the quota ceiling. If no pool doctor passes on a locked day, the slot falls through to the normal pick and cascade, so a locked day can end up with a non-pool doctor rather than a rest violation. (An older version exempted locked doctors; that was removed and `tests/constraintCoverage.test.js` TEST 3 asserts the current behaviour.)
+Locked doctors are **not** exempt from the rest gap or the consecutive-holiday rule. The special pick uses the same `strictOk` rules as a normal pick (rest gap, holiday spacing, off requests, night-to-morning, conflicts) plus the quota ceiling and `crowdsOut` (section 3A). If no pool doctor passes on a locked day, the slot falls through to the normal pick and cascade, so a locked day can end up with a non-pool doctor rather than a rest violation. (An older version exempted locked doctors; that was removed and `tests/constraintCoverage.test.js` TEST 3 asserts the current behaviour.)
 
 ---
 

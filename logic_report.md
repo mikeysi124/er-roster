@@ -25,7 +25,7 @@ graph TD
     end
 
     subgraph Solver_Engine [3. Seeded Multi-Candidate Solver]
-        C1[generateSchedule] -->|Baseline greedy + 300 seeded candidates| C2[generateSingleScheduleCandidate]
+        C1[generateSchedule] -->|Baseline greedy + 300 or 401 seeded candidates| C2[generateSingleScheduleCandidate]
         C2 -->|Nested Loop: every day of the range| C3[Assign Slots]
         C3 -->|Constraint Filtering| C4[Pick best-ranked eligible doc]
         C3 -->|If Stuck: Cascade levels 2-5, or refuse in floor mode| C4
@@ -135,7 +135,7 @@ During standard selection (Cascade Level 1), the solver filters out doctors usin
 7.  **Holiday Spacing (`holidayAdjacent`)**: If `day` is a holiday/weekend, excludes doctors who worked on the immediately preceding holiday/weekend day (including across the period boundary on day 1).
 8.  **Special-pool hold**: On a locked day, other special-pool doctors are held back for the locked pick.
 9.  **Conflict List**: Excludes doctor `A` if doctor `B` is already scheduled on the same day and `A` is in `B`'s conflict list.
-10. **Room for the Rest of the Day (`crowdsOut`)**: Excludes a doctor if taking this slot would leave more of the day's open slots empty than a greedy fill from the same point does. `unfillable` runs both fills in slot order, doctors with the fewest conflicts first, and never goes back on a choice, so it can miss a way out even with a single pair: a slot counts when everyone who could take it is already in the plan, conflicts with someone in it or, with blanks allowed, is held back by the lock. As soon as the roster has one conflict pair, every doctor is tested, with or without a conflict of their own: a doctor without one can still be the only person able to take the night. With quotas or a night floor, stepping aside today can cost a required shift later, so the first 301 passes skip the test for the normal pick and apply it only to locked doctors who have a conflict. The 101 `keepRoom` passes test everyone, and the score decides which roster wins.
+10. **Room for the Rest of the Day (`crowdsOut`)**: Excludes a doctor if taking this slot would leave more of the day's open slots empty than a greedy fill from the same point does. `unfillable` runs both fills in slot order, doctors with the fewest conflicts first, and never goes back on a choice, so it can miss a way out even with a single pair: a slot counts when everyone who could take it is already in the plan, conflicts with someone in it or, with blanks allowed, is held back by the lock. As soon as the roster has one conflict pair, every doctor is tested, with or without a conflict of their own: a doctor without one can still be the only person able to take the night. With quotas or a night floor, stepping aside today can cost a required shift later, so the first 301 passes skip the test for the normal pick and apply it only to locked doctors who have a conflict. The 101 `keepRoom` passes test everyone. One of them wins only with a higher score and no more pairs on duty together, empty slots or duties short of the quotas or the minimum than the best roster so far, because the score alone can trade one for another.
 
 #### B. The Must-Fill Cascade (Fallback Levels)
 If all doctors are filtered out and the slot is empty:
@@ -199,7 +199,7 @@ Where:
     $$V_{shift} = \sum_{doc \in doctors} \text{Variance}(\text{Morning}_{doc}, \text{Afternoon}_{doc}, \text{Night}_{doc}) \times 600$$
 *   **$W, P$ (Soft alternate, `chkSoftAlternate`)**: $W$ counts extra duties by the same doctor inside any 3-day window times `windowPenalty` (150; low 50, high 300); $P$ counts repeats of the same duty group on different days times `pairPenalty` (300; low 100, high 600).
 
-A schedule with a **smaller penalty** (higher score) is more balanced and contains fewer rule violations. The solver scores the baseline first, then each other candidate in turn, and replaces the best only on a strictly higher score, so ties keep the earlier candidate.
+A schedule with a **smaller penalty** (higher score) is more balanced and contains fewer rule violations. The solver scores the baseline first, then each other candidate in turn, and replaces the best only on a strictly higher score, so ties keep the earlier candidate. The 101 `keepRoom` passes have to clear one more check (section 3, step 10).
 
 ---
 
@@ -257,7 +257,7 @@ Known limit: duties after the period are not looked at, so remaking the end of a
 
 ### 9. Determinism
 
-`parseUIConfig` computes `solverSeed = hashString(JSON of the inputs that shape the roster)` (doctors, off requests, extra slots, period, mode flags, default and per-role slot counts (not the shift-mode Morning/Afternoon/Night counts), quotas, rest gap, floor settings, holidays, no-duty days) and creates `config.rng = mulberry32(seed)`. All ranking noise comes from that one generator, consumed in a fixed order by the baseline and the 300 candidates, and ties keep the earlier candidate. Same inputs, same seed, same roster; `Math.random` is only a fallback when a config has no `rng`. Changing any seeded input changes the seed and hence the search.
+`parseUIConfig` computes `solverSeed = hashString(JSON of the inputs that shape the roster)` (doctors, off requests, extra slots, period, mode flags, default and per-role slot counts (not the shift-mode Morning/Afternoon/Night counts), quotas, rest gap, floor settings, holidays, no-duty days) and creates `config.rng = mulberry32(seed)`. All ranking noise comes from that one generator, consumed in a fixed order by the baseline and the candidates after it, and ties keep the earlier candidate. Same inputs, same seed, same roster; `Math.random` is only a fallback when a config has no `rng`. Changing any seeded input changes the seed and hence the search.
 
 ### 10. Remaining-Availability Cache
 
@@ -336,7 +336,7 @@ Here is a detailed breakdown of the functions in `app.js`:
             const n = i + j;                                           // roomy: config with keepRoom set
             const candidate = generateSingleScheduleCandidate(n === 300 ? 0 : 0.85, n < 300 ? config : roomy);
             const score = scoreSchedule(candidate);
-            if (score > bestScore) { bestScore = score; bestCandidate = candidate; }
+            if (score > bestScore && (n < 300 || noWorse(candidate))) { bestScore = score; bestCandidate = candidate; }
         }
         await new Promise((r) => setTimeout(r, 0));                    // yield
         if (regenPending) return;                                      // inputs changed: stale run

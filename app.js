@@ -2579,7 +2579,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                 return count;
             };
             // With a minimum or quotas to meet, stepping aside today can cost a duty later. Only the
-            // extra passes (keepRoom) do it for everyone then, and the score picks the better roster.
+            // extra passes (keepRoom) do it for everyone then, and they win only if nothing gets worse.
             const askAll = config.keepRoom || (!floorMode && !hasQuotas);
             // Asked of doctors without a pair too: one may be the only way to keep a pair apart later today
             const crowdsOut = (doc, slotIdx) => {
@@ -3210,11 +3210,34 @@ async function runScheduleOnce() {
 
         // 2. Search alternative spaces via randomized greedy trials (300 iterations). A forbidden pair
         // under quotas or a minimum gets 101 more that keep room for the rest of the day (crowdsOut).
-        const hasPair = doctors.some((a) => doctors.some((b) => config.areConflicting(a, b)));
-        const extra = hasPair && (config.hasQuotas || config.minNightShifts > 0) ? 101 : 0;
+        const floor = config.minNightShifts;
+        const hasPair = doctors.some((a) =>
+            doctors.some((b) => a !== b && config.areConflicting(a, b))
+        );
+        const extra = hasPair && (config.hasQuotas || floor > 0) ? 101 : 0;
         const roomy = { ...config, keepRoom: true };
         const iterations = 300 + extra;
         const batchSize = 30; // Yield after every 30
+
+        // Pairs on duty together, empty slots, duties missing from the quotas or the minimum
+        const lossesOf = ({ schedule, relaxations, tCounts, nCounts }) => {
+            const duties = floor > 0 && config.isShiftBased ? nCounts : tCounts;
+            const goal = (doc) => floor || config.quota[getQuotaKey(doc, config)] || 0;
+            const names = schedule.flatMap((row) => row.selectedDocs.map((d) => d.name));
+            return [
+                relaxations.reduce(
+                    (n, r) => n + (r.kind === 'conflict' ? r.doctors.length - 1 : 0),
+                    0
+                ),
+                names.filter((name) => name === SHORTAGE_MARKER).length,
+                doctors.reduce((n, doc) => n + Math.max(0, goal(doc) - duties[doc]), 0),
+            ];
+        };
+        // The score alone can trade these away, so an extra pass wins only with no more of any of them
+        const noWorse = (candidate) => {
+            const best = lossesOf(bestCandidate);
+            return lossesOf(candidate).every((n, i) => n <= best[i]);
+        };
 
         for (let i = 0; i < iterations; i += batchSize) {
             for (let j = 0; j < batchSize && i + j < iterations; j++) {
@@ -3224,7 +3247,7 @@ async function runScheduleOnce() {
                     n < 300 ? config : roomy
                 );
                 const score = scoreSchedule(candidate);
-                if (score > bestScore) {
+                if (score > bestScore && (n < 300 || noWorse(candidate))) {
                     bestScore = score;
                     bestCandidate = candidate;
                 }

@@ -30,20 +30,28 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
         assert.ok(!first3.includes('D'), `D still scheduled: ${first3}`);
     });
 
-    await test('C3: removing a locked doctor while a run starts raises no error', async () => {
-        reset(w);
-        setInput(w, 'chkUseSpecialRule', true);
-        setInput(w, 'inputSpecialDocs', 'D');
-        setInput(w, 'inputSpecialDays', '31');
-        const run = w.generateSchedule();
-        w.removeDoctor(3);
-        await run;
-        assert.deepStrictEqual(
-            w.toasts.filter((t) => t.isError),
-            []
-        );
-        assert.ok(!snap(w, 'globalResult.schedule').flatMap(names).includes('D'));
-    });
+    for (const midway of [false, true])
+        await test(`C3: a locked doctor removed ${midway ? 'between passes' : 'as a run starts'} raises no error`, async () => {
+            reset(w);
+            setInput(w, 'chkUseSpecialRule', true);
+            setInput(w, 'inputSpecialDocs', 'D');
+            setInput(w, 'inputSpecialDays', '31');
+            const pass = w.generateSingleScheduleCandidate;
+            let calls = 0;
+            w.generateSingleScheduleCandidate = (...args) => {
+                if (++calls === 1 && midway) setTimeout(() => w.removeDoctor(3)); // at the next pause
+                return pass(...args);
+            };
+            const run = w.generateSchedule();
+            if (!midway) w.removeDoctor(3);
+            await run;
+            w.generateSingleScheduleCandidate = pass;
+            assert.deepStrictEqual(
+                w.toasts.filter((t) => t.isError),
+                []
+            );
+            assert.ok(!snap(w, 'globalResult.schedule').flatMap(names).includes('D'));
+        });
 
     await test('C3: parseUIConfig ignores special docs that are not doctors', () => {
         reset(w);
@@ -209,8 +217,8 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
             `offData = [{ id: 1, date: '1', names: 'C' }, { id: 2, date: '3', names: 'B, E' }];`
         );
         const day2 = names(candidate().schedule[1]);
-        assert.strictEqual(day2[2], 'C', `day 2: ${day2}`);
         assert.deepStrictEqual(together([day2], ['A', 'D']), []);
+        assert.ok(!day2.includes(SHORT), `day 2: ${day2}`);
     });
 
     // F has no forbidden pair. Stepping aside for the R1 slot would leave them a duty short of 8.
@@ -267,29 +275,126 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
                 );
             });
 
-    // The first 301 passes stay as they were, so the extra ones can only raise the score
+    // The first 301 passes stay as they were
     await test('quotas: the extra passes come after the usual 301, and only with a pair', async () => {
         const pass = w.generateSingleScheduleCandidate;
         const quota = 'A:16, B:16, C:15, D:15';
         for (const [conflicts, quotas, extra] of [
             ['A:B', quota, 101],
+            ['A:A', quota, 0],
             ['', quota, 0],
             ['A:B', '', 0],
         ]) {
             reset(w);
             setInput(w, 'inputConflicts', conflicts);
             setInput(w, 'inputSinglePoolQuota', quotas);
-            const kept = [];
+            const calls = [];
             w.generateSingleScheduleCandidate = (randomness, config) => {
-                kept.push(!!config.keepRoom);
+                calls.push([randomness, !!config.keepRoom]);
                 return pass(randomness, config);
             };
             await w.generateSchedule();
             w.generateSingleScheduleCandidate = pass;
-            assert.strictEqual(kept.length, 301 + extra, `pair "${conflicts}", quotas "${quotas}"`);
-            assert.ok(kept.every((keepRoom, i) => keepRoom === i >= 301));
+            assert.deepStrictEqual(
+                calls,
+                Array.from({ length: 301 + extra }, (_, i) => [i % 301 ? 0.85 : 0, i >= 301]),
+                `pair "${conflicts}", quotas "${quotas}"`
+            );
         }
     });
+
+    // In each of these an extra pass scores higher by giving up something the usual 301 passes had
+    const R1AB = 'A:R1, B:R1, C:R2, D:R2, E:R2, F:R2, G:R2, H:R2';
+    const twoShifts = { chkShiftBased: true, inputAfternoonSlots: '0' };
+    const byRole = (slots) => ({ chkRoleBased: true, inputDefaultRoleSlots: slots });
+    for (const [what, docs, days, inputs, off, pairsAndEmpty] of [
+        [
+            'a minimum met with a pair is not refused for an empty slot',
+            'ABCDE',
+            [1, 5, 6, 7],
+            { ...byRole('R1:1, R2:1'), inputMinNightShifts: '1', inputConflicts: 'A:C' },
+            { 1: 'A', 5: 'D, E', 7: 'B, C' },
+            [1, 0],
+        ],
+        [
+            'a minimum met with three pairs is not refused for a missed duty',
+            'ABCDE',
+            [1, 5],
+            { ...byRole('R1:1, R2:3'), inputMinNightShifts: '1', inputConflicts: 'A:C, A:D, A:E' },
+            { 1: 'A' },
+            [3, 0],
+        ],
+        [
+            'the only quota is kept',
+            'ABCD',
+            [1, 2],
+            {
+                ...twoShifts,
+                chkAllowBlankDays: true,
+                inputSinglePoolQuota: 'A:1',
+                inputConflicts: 'A:B',
+            },
+            { 1: 'D', 2: 'A, C' },
+            [0, 1],
+        ],
+        [
+            'quotas met with a pair do not turn into an empty slot',
+            'ABCD',
+            [1, 2],
+            {
+                ...twoShifts,
+                ...byRole('R1:1, R2:1'),
+                inputRoleQuotas: 'R1:1, R2:1',
+                inputConflicts: 'A:C',
+            },
+            { 1: 'D', 2: 'A' },
+            [1, 0],
+        ],
+        [
+            'two pairs do not turn into three',
+            'ABCDEFGH',
+            [1, 5, 8],
+            {
+                ...byRole('R1:1, R2:2'),
+                inputRoleQuotas: 'R1:1, R2:1',
+                inputConflicts: 'A:C, A:D, A:E, A:F, A:G',
+            },
+            { 1: 'E, F, G, H', 5: 'H', 8: 'A' },
+            [2, 0],
+        ],
+    ])
+        await test(`extra passes: ${what}`, async () => {
+            reset(w, [...docs]);
+            setInput(w, 'inputDoctorRoles', R1AB.split(', ').slice(0, docs.length).join(', '));
+            setInput(w, 'inputOffDutyPeriod', days.length > 3 ? '1' : '0');
+            setInput(w, 'inputNoDuty', daysOffExcept(days));
+            Object.entries(inputs).forEach(([id, value]) => setInput(w, id, value));
+            w.eval(
+                `offData = ${JSON.stringify(
+                    Object.entries(off).map(([date, who], i) => ({ id: i + 1, date, names: who }))
+                )}`
+            );
+            if (docs.length === 8)
+                w.eval(`extraSlotsData = [
+                    { id: 1, date: '5', slots: 'R2:3, R1:1' }, { id: 2, date: '8', slots: 'R2:1' },
+                ];`);
+            await w.generateSchedule();
+            assert.ok(w.eval('!!globalResult'), `refused: ${w.toasts.at(-1)?.msg}`);
+            const rows = snap(w, 'globalResult.schedule').map(names);
+            const foesOfA = inputs.inputConflicts.replace(/A:|, /g, '');
+            const withA = rows.filter((n) => n.includes('A')).flat();
+            const count = tally(rows);
+            assert.deepStrictEqual(
+                [withA.filter((n) => foesOfA.includes(n)).length, count[SHORT] || 0],
+                pairsAndEmpty,
+                `${rows}`
+            );
+            const due = inputs.inputSinglePoolQuota ? ['A'] : [...docs];
+            assert.ok(
+                due.every((doc) => count[doc]),
+                `${JSON.stringify(count)}`
+            );
+        });
 
     // Day 2: picking C from the locked pair holds A back, and nobody else can do R1
     await test('lock: a minimum is not refused when the other locked doctor fits', async () => {
@@ -309,6 +414,8 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
         await w.generateSchedule();
         setInput(w, 'inputSpecialStartDay', '1'); // reset() leaves this field alone
         assert.ok(w.eval('!!globalResult'), `refused: ${w.toasts.at(-1)?.msg}`);
+        const count = tally(snap(w, 'globalResult.schedule').map(names));
+        assert.ok(!count[SHORT] && ['A', 'C', 'D', 'E'].every((doc) => count[doc] >= 1));
     });
 
     // S has to work with A to reach the minimum: refusing the roster would be worse than the warning

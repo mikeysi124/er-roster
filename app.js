@@ -2274,6 +2274,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
         doctors.map((doc) => [doc, new Set(doctors.filter((other) => areConflicting(doc, other)))])
     );
     const fewestFoesFirst = [...doctors].sort((a, b) => foesOf.get(a).size - foesOf.get(b).size);
+    const anyFoes = doctors.some((doc) => foesOf.get(doc).size > 0);
 
     // Pre-calculate remaining quotas vs remaining slots for probabilistic blank spacing
     let remainingRoleSlots = {};
@@ -2570,8 +2571,9 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                 }
                 return count;
             };
+            // Asked of doctors without a pair too: one may be the only way to keep a pair apart later today
             const crowdsOut = (doc, slotIdx) => {
-                const left = foesOf.get(doc).size > 0 ? unfillable(doc, slotIdx) : 0;
+                const left = anyFoes ? unfillable(doc, slotIdx) : 0;
                 return left > 0 && left > unfillable();
             };
 

@@ -174,6 +174,20 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
         );
     });
 
+    // Day 2: B and E cannot do the night, so once D is on, only C can without a forbidden pair
+    await test('a doctor with no forbidden pair is kept for the slot only they can fill', () => {
+        reset(w, ['A', 'B', 'D', 'C', 'E']);
+        setInput(w, 'inputOffDutyPeriod', '0');
+        setInput(w, 'inputDefaultSlots', '3');
+        setInput(w, 'chkShiftBased', true);
+        setInput(w, 'inputConflicts', 'A:D');
+        w.eval(
+            `offData = [{ id: 1, date: '1', names: 'C' }, { id: 2, date: '3', names: 'B, E' }];`
+        );
+        const days = [...candidate().schedule].slice(0, 2).map(names);
+        assert.deepStrictEqual(together(days, ['A', 'D']), []);
+    });
+
     // S has to work with A to reach the minimum: refusing the roster would be worse than the warning
     await test('lock: the minimum per doctor still wins over the pair rule', async () => {
         reset(w, ['A', 'S', 'D', 'E']);

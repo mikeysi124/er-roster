@@ -10,7 +10,7 @@
 ## 🌟 Core Features
 
 ### 1. Smart Solver (Seeded Greedy Search)
-- Runs one baseline greedy pass plus **300 seeded candidate schedules**, scores each, and keeps the best.
+- Runs one baseline greedy pass plus **300 seeded candidate schedules**, scores each, and keeps the best. A conflict pair under quotas or a minimum adds 101 more.
 - **Deterministic**: the random generator (mulberry32) is seeded from the inputs, so identical inputs always give an identical roster.
 - Scores evaluate:
   - **Shortages**: Penalizes unassigned slots.

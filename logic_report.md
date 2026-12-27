@@ -109,7 +109,7 @@ If the total slots required for the timeline (considering custom slots and weeke
 
 ### 3. Loop Iterations: `generateSingleScheduleCandidate(config)`
 
-`generateSchedule()` calls this function once with randomness 0 (the baseline) and then 300 times with randomness 0.85. Each call attempts to assign doctors for each day.
+`generateSchedule()` calls this function once with randomness 0 (the baseline) and then 300 times with randomness 0.85. When a conflict pair meets quotas or a minimum, 101 more calls follow with `keepRoom` set (step 10 below), the first with randomness 0. Each call attempts to assign doctors for each day.
 
 ```text
 FOR day = 1 TO totalDaysInMonth:
@@ -135,7 +135,7 @@ During standard selection (Cascade Level 1), the solver filters out doctors usin
 7.  **Holiday Spacing (`holidayAdjacent`)**: If `day` is a holiday/weekend, excludes doctors who worked on the immediately preceding holiday/weekend day (including across the period boundary on day 1).
 8.  **Special-pool hold**: On a locked day, other special-pool doctors are held back for the locked pick.
 9.  **Conflict List**: Excludes doctor `A` if doctor `B` is already scheduled on the same day and `A` is in `B`'s conflict list.
-10. **Room for the Rest of the Day (`crowdsOut`)**: Excludes a doctor if taking this slot would leave more of the day's other open slots empty than the best plan does. `unfillable` makes that estimate greedily, doctors with the fewest conflicts first: a slot counts when everyone who could take it is already in the plan, conflicts with someone in it or, with blanks allowed, is held back by the lock. As soon as the roster has one conflict pair, every doctor is tested, with or without a conflict of their own: a doctor without one can still be the only person able to take the night. With quotas or a night floor, stepping aside today can cost a required shift later, so the normal pick skips the test and the locked pick only tests doctors who have a conflict.
+10. **Room for the Rest of the Day (`crowdsOut`)**: Excludes a doctor if taking this slot would leave more of the day's open slots empty than a greedy fill from the same point does. `unfillable` runs both fills in slot order, doctors with the fewest conflicts first, and never goes back on a choice, so it can miss a way out even with a single pair: a slot counts when everyone who could take it is already in the plan, conflicts with someone in it or, with blanks allowed, is held back by the lock. As soon as the roster has one conflict pair, every doctor is tested, with or without a conflict of their own: a doctor without one can still be the only person able to take the night. With quotas or a night floor, stepping aside today can cost a required shift later, so the first 301 passes skip the test for the normal pick and apply it only to locked doctors who have a conflict. The 101 `keepRoom` passes test everyone, and the score decides which roster wins.
 
 #### B. The Must-Fill Cascade (Fallback Levels)
 If all doctors are filtered out and the slot is empty:
@@ -199,7 +199,7 @@ Where:
     $$V_{shift} = \sum_{doc \in doctors} \text{Variance}(\text{Morning}_{doc}, \text{Afternoon}_{doc}, \text{Night}_{doc}) \times 600$$
 *   **$W, P$ (Soft alternate, `chkSoftAlternate`)**: $W$ counts extra duties by the same doctor inside any 3-day window times `windowPenalty` (150; low 50, high 300); $P$ counts repeats of the same duty group on different days times `pairPenalty` (300; low 100, high 600).
 
-A schedule with a **smaller penalty** (higher score) is more balanced and contains fewer rule violations. The solver scores the baseline first, then each of the 300 candidates, and replaces the best only on a strictly higher score, so ties keep the earlier candidate.
+A schedule with a **smaller penalty** (higher score) is more balanced and contains fewer rule violations. The solver scores the baseline first, then each other candidate in turn, and replaces the best only on a strictly higher score, so ties keep the earlier candidate.
 
 ---
 
@@ -321,7 +321,7 @@ Here is a detailed breakdown of the functions in `app.js`:
 
 #### `generateSchedule()`
 *   **Type**: Asynchronous; yields to the event loop between chunks so the UI stays responsive. Concurrent calls are coalesced (`regenPending`).
-*   **Responsibility**: The entry point for schedule calculation. It parses inputs (`parseUIConfig`), runs the baseline pass and the 300 seeded candidates, applies the failure checks, commits the winner to `globalResult`, re-validates manual overrides, and renders.
+*   **Responsibility**: The entry point for schedule calculation. It parses inputs (`parseUIConfig`), runs the baseline pass and the seeded candidates (300, or 401 passes when a conflict pair meets quotas or a minimum), applies the failure checks, commits the winner to `globalResult`, re-validates manual overrides, and renders.
 *   **Code Design** (simplified):
     ```javascript
     const config = parseUIConfig();          // throws on infeasible input (quota or floor arithmetic)
@@ -330,10 +330,11 @@ Here is a detailed breakdown of the functions in `app.js`:
     let bestCandidate = generateSingleScheduleCandidate(0, config);   // baseline greedy
     let bestScore = scoreSchedule(bestCandidate);
 
-    const iterations = 300, batchSize = 30;                            // 10 chunks of 30
+    const iterations = 300 + extra, batchSize = 30;                    // extra: 101 or 0, see section 3
     for (let i = 0; i < iterations; i += batchSize) {
         for (let j = 0; j < batchSize && i + j < iterations; j++) {
-            const candidate = generateSingleScheduleCandidate(0.85, config);
+            const n = i + j;                                           // roomy: config with keepRoom set
+            const candidate = generateSingleScheduleCandidate(n === 300 ? 0 : 0.85, n < 300 ? config : roomy);
             const score = scoreSchedule(candidate);
             if (score > bestScore) { bestScore = score; bestCandidate = candidate; }
         }

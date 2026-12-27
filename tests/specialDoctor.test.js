@@ -30,6 +30,21 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
         assert.ok(!first3.includes('D'), `D still scheduled: ${first3}`);
     });
 
+    await test('C3: removing a locked doctor while a run starts raises no error', async () => {
+        reset(w);
+        setInput(w, 'chkUseSpecialRule', true);
+        setInput(w, 'inputSpecialDocs', 'D');
+        setInput(w, 'inputSpecialDays', '31');
+        const run = w.generateSchedule();
+        w.removeDoctor(3);
+        await run;
+        assert.deepStrictEqual(
+            w.toasts.filter((t) => t.isError),
+            []
+        );
+        assert.ok(!snap(w, 'globalResult.schedule').flatMap(names).includes('D'));
+    });
+
     await test('C3: parseUIConfig ignores special docs that are not doctors', () => {
         reset(w);
         setInput(w, 'inputSpecialDocs', 'D, Ghost');
@@ -102,6 +117,15 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
         setInput(w, 'chkUseSpecialRule', true);
         setInput(w, 'inputSpecialDocs', docs);
         setInput(w, 'inputSpecialDays', '31');
+    };
+    const daysOffExcept = (days) =>
+        Array.from({ length: 31 }, (_, i) => i + 1)
+            .filter((day) => !days.includes(day))
+            .join(', ');
+    const tally = (rows) => {
+        const count = {};
+        rows.flat().forEach((n) => (count[n] = (count[n] || 0) + 1));
+        return count;
     };
     const together = (rows, ...pairs) =>
         rows.flatMap((n, i) =>
@@ -184,7 +208,9 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
         w.eval(
             `offData = [{ id: 1, date: '1', names: 'C' }, { id: 2, date: '3', names: 'B, E' }];`
         );
-        assert.strictEqual(names(candidate().schedule[1]).join(), 'D,B,C');
+        const day2 = names(candidate().schedule[1]);
+        assert.strictEqual(day2[2], 'C', `day 2: ${day2}`);
+        assert.deepStrictEqual(together([day2], ['A', 'D']), []);
     });
 
     // F has no forbidden pair. Stepping aside for the R1 slot would leave them a duty short of 8.
@@ -203,7 +229,86 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
             { id: 3, date: '6', names: 'F' },
             { id: 4, date: '20', names: 'B' },
         ];`);
-        assert.strictEqual((await roster()).flat().filter((n) => n === 'F').length, 8);
+        const r2 = { C: 8, D: 8, E: 8, F: 8, G: 8, H: 8 };
+        assert.deepStrictEqual(tally(await roster()), { A: 11, B: 11, ...r2, [SHORT]: 23 });
+    });
+
+    // D is off on day 2, so only C can do the night of day 1. Passes that go for the quotas first put
+    // C in the afternoon and leave the night to B, A's forbidden partner, or to nobody.
+    for (const [locked, days, quota] of [
+        ['C', [1, 2], 1],
+        ['', [1, 2, 5, 6, 7, 8], 3],
+    ])
+        for (const blank of [false, true])
+            await test(`quotas: C is kept for the night, ${locked ? 'locked' : 'no lock'}, blanks ${blank ? 'on' : 'off'}`, async () => {
+                reset(w, ['A', 'E', 'D', 'C', 'B', 'F']);
+                setInput(w, 'inputOffDutyPeriod', '0');
+                setInput(w, 'chkAllowBlankDays', blank);
+                setInput(w, 'chkShiftBased', true);
+                setInput(w, 'chkRoleBased', true);
+                setInput(w, 'inputDoctorRoles', 'A:R1, E:R1, D:R2, C:R2, B:R2, F:R2');
+                setInput(w, 'inputDefaultRoleSlots', 'R1:1, R2:2');
+                setInput(w, 'inputRoleQuotas', `R1:${quota}, R2:${quota}`);
+                setInput(w, 'inputConflicts', 'A:B');
+                setInput(w, 'inputNoDuty', daysOffExcept(days));
+                setInput(w, 'chkUseSpecialRule', !!locked);
+                setInput(w, 'inputSpecialDocs', locked);
+                setInput(w, 'inputSpecialDays', '1');
+                w.eval(`offData = [
+                    { id: 1, date: '1', names: 'E, F' },
+                    { id: 2, date: '2', names: 'D' },
+                    ${locked ? '' : "{ id: 3, date: '6', names: 'C' }, { id: 4, date: '8', names: 'C' },"}
+                ];`);
+                const rows = (await roster()).filter((_, i) => days.includes(i + 1));
+                assert.deepStrictEqual(together(rows, ['A', 'B']), []);
+                assert.deepStrictEqual(
+                    tally(rows),
+                    Object.fromEntries([...'ABCDEF'].map((doc) => [doc, quota]))
+                );
+            });
+
+    // The first 301 passes stay as they were, so the extra ones can only raise the score
+    await test('quotas: the extra passes come after the usual 301, and only with a pair', async () => {
+        const pass = w.generateSingleScheduleCandidate;
+        const quota = 'A:16, B:16, C:15, D:15';
+        for (const [conflicts, quotas, extra] of [
+            ['A:B', quota, 101],
+            ['', quota, 0],
+            ['A:B', '', 0],
+        ]) {
+            reset(w);
+            setInput(w, 'inputConflicts', conflicts);
+            setInput(w, 'inputSinglePoolQuota', quotas);
+            const kept = [];
+            w.generateSingleScheduleCandidate = (randomness, config) => {
+                kept.push(!!config.keepRoom);
+                return pass(randomness, config);
+            };
+            await w.generateSchedule();
+            w.generateSingleScheduleCandidate = pass;
+            assert.strictEqual(kept.length, 301 + extra, `pair "${conflicts}", quotas "${quotas}"`);
+            assert.ok(kept.every((keepRoom, i) => keepRoom === i >= 301));
+        }
+    });
+
+    // Day 2: picking C from the locked pair holds A back, and nobody else can do R1
+    await test('lock: a minimum is not refused when the other locked doctor fits', async () => {
+        reset(w, ['A', 'C', 'D', 'E']);
+        setInput(w, 'inputOffDutyPeriod', '0');
+        setInput(w, 'inputMinNightShifts', '1');
+        setInput(w, 'chkAllowBlankDays', true);
+        setInput(w, 'chkRoleBased', true);
+        setInput(w, 'inputDoctorRoles', 'A:R1, C:R2, D:R2, E:R2');
+        setInput(w, 'inputDefaultRoleSlots', 'R1:1, R2:1');
+        setInput(w, 'inputConflicts', 'D:E');
+        setInput(w, 'inputNoDuty', daysOffExcept([1, 2, 3]));
+        lockAllMonth('A, C');
+        setInput(w, 'inputSpecialStartDay', '2');
+        setInput(w, 'inputSpecialDays', '2');
+        w.eval(`offData = [{ id: 1, date: '1', names: 'C' }];`);
+        await w.generateSchedule();
+        setInput(w, 'inputSpecialStartDay', '1'); // reset() leaves this field alone
+        assert.ok(w.eval('!!globalResult'), `refused: ${w.toasts.at(-1)?.msg}`);
     });
 
     // S has to work with A to reach the minimum: refusing the roster would be worse than the warning

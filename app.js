@@ -2551,9 +2551,10 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                         !(floorMode && restBroken(doc))
                 );
             };
-            // How many of today's open slots nobody could fill without a forbidden pair if doc took
-            // slotIdx (no doc: at best).
-            // shortcut: greedy, can miss a way out when forbidden pairs chain, do a full search if it shows
+            // How many of today's open slots a greedy fill leaves empty once doc takes slotIdx (no doc:
+            // as things stand).
+            // shortcut: greedy in slot order, can miss a way out even with one pair, though a seeded pass
+            // may still find it. Do a full search if it shows
             const openTo = []; // per slot, filled in by whoCould
             const unfillable = (doc, slotIdx) => {
                 const team = [];
@@ -2577,10 +2578,12 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                 }
                 return count;
             };
-            // Asked of doctors without a pair too: one may be the only way to keep a pair apart later
-            // today. Not with a minimum or quotas to meet: stepping aside today can cost them a duty.
+            // With a minimum or quotas to meet, stepping aside today can cost a duty later. Only the
+            // extra passes (keepRoom) do it for everyone then, and the score picks the better roster.
+            const askAll = config.keepRoom || (!floorMode && !hasQuotas);
+            // Asked of doctors without a pair too: one may be the only way to keep a pair apart later today
             const crowdsOut = (doc, slotIdx) => {
-                const asked = foesOf.get(doc).size > 0 || (anyFoes && !floorMode && !hasQuotas);
+                const asked = foesOf.get(doc).size > 0 || (anyFoes && askAll);
                 const left = asked ? unfillable(doc, slotIdx) : 0;
                 return left > 0 && left > unfillable();
             };
@@ -2635,8 +2638,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                     const roleDocs = baseRoleDocs.filter((doc) => canTake(doc, i));
                     let availableDocs = [];
                     let level = 1;
-                    // Not with a minimum or quotas to meet: avoiding a pair today can cost a slot later
-                    const leavesRoom = (doc) => floorMode || hasQuotas || !crowdsOut(doc, i);
+                    const leavesRoom = (doc) => !askAll || !crowdsOut(doc, i);
 
                     // Cascade Level 1: Strict Constraints (Ideal Case)
                     availableDocs = roleDocs.filter(
@@ -3185,7 +3187,17 @@ async function runScheduleOnce() {
             config,
             sample,
         };
+        // Inputs changed during a pause: this run is stale, the rerun starts from scratch
+        const stale = () => {
+            if (regenPending && btn) {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+                lucide.createIcons();
+            }
+            return regenPending;
+        };
         await new Promise((resolve) => setTimeout(resolve, 50));
+        if (stale()) return;
 
         // Run smart solver search: generate multiple schedules and pick the highest scoring one
         let bestCandidate = null;
@@ -3196,13 +3208,21 @@ async function runScheduleOnce() {
         bestCandidate = baseline;
         bestScore = scoreSchedule(baseline);
 
-        // 2. Search alternative spaces via randomized greedy trials (300 iterations)
-        const iterations = 300;
-        const batchSize = 30; // Break the 300 iterations into 10 chunks of 30
+        // 2. Search alternative spaces via randomized greedy trials (300 iterations). A forbidden pair
+        // under quotas or a minimum gets 101 more that keep room for the rest of the day (crowdsOut).
+        const hasPair = doctors.some((a) => doctors.some((b) => config.areConflicting(a, b)));
+        const extra = hasPair && (config.hasQuotas || config.minNightShifts > 0) ? 101 : 0;
+        const roomy = { ...config, keepRoom: true };
+        const iterations = 300 + extra;
+        const batchSize = 30; // Yield after every 30
 
         for (let i = 0; i < iterations; i += batchSize) {
             for (let j = 0; j < batchSize && i + j < iterations; j++) {
-                const candidate = generateSingleScheduleCandidate(0.85, config);
+                const n = i + j;
+                const candidate = generateSingleScheduleCandidate(
+                    n === 300 ? 0 : 0.85,
+                    n < 300 ? config : roomy
+                );
                 const score = scoreSchedule(candidate);
                 if (score > bestScore) {
                     bestScore = score;
@@ -3211,15 +3231,7 @@ async function runScheduleOnce() {
             }
             // Yield control back to the main thread unconditionally after each chunk
             await new Promise((resolve) => setTimeout(resolve, 0));
-            if (regenPending) {
-                // Inputs changed mid-solve: this run is stale, the rerun starts from scratch
-                if (btn) {
-                    btn.disabled = false;
-                    btn.innerHTML = originalHtml;
-                    lucide.createIcons();
-                }
-                return;
-            }
+            if (stale()) return;
         }
 
         // 3. Fail-Safe Verification:

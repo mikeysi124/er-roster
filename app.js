@@ -3523,6 +3523,7 @@ function recalculateCounts(config) {
 
     const wCounts = {};
     const hCounts = {};
+    const sCounts = {}; // the part of hCounts on special holidays; such a Saturday or Sunday counts here
     const tCounts = {};
     const mCounts = {};
     const aCounts = {};
@@ -3547,6 +3548,7 @@ function recalculateCounts(config) {
             if (doctors.includes(docName)) {
                 if (isHoliday) {
                     hCounts[docName] = (hCounts[docName] || 0) + 1;
+                    if (row.isSpecial) sCounts[docName] = (sCounts[docName] || 0) + 1;
                 } else {
                     wCounts[docName] = (wCounts[docName] || 0) + 1;
                 }
@@ -3569,6 +3571,7 @@ function recalculateCounts(config) {
         name: doc,
         workdays: wCounts[doc] || 0,
         holidays: hCounts[doc] || 0,
+        special: sCounts[doc] || 0,
         total: tCounts[doc] || 0,
         morning: mCounts[doc] || 0,
         afternoon: aCounts[doc] || 0,
@@ -4379,7 +4382,8 @@ function renderSummaryTable(config) {
                     <th class="py-2.5 px-4 font-medium">${currentLang === 'th' ? 'บ่าย (A)' : 'Afternoon (A)'}</th>
                     <th class="py-2.5 px-4 font-medium">${currentLang === 'th' ? 'ดึก (N)' : 'Night (N)'}</th>
                     <th class="py-2.5 px-4 font-medium text-duty dark:text-duty-bright">${currentLang === 'th' ? 'ทำการ (จ-ศ)' : 'Weekday'}</th>
-                    <th class="py-2.5 px-4 font-medium text-signal dark:text-signal-bright">${currentLang === 'th' ? 'หยุด (ส-อา, พิเศษ)' : 'Weekend/Hol'}</th>
+                    <th class="py-2.5 px-4 font-medium text-signal dark:text-signal-bright">${currentLang === 'th' ? 'หยุด <span class="whitespace-nowrap">(ส-อา)</span>' : 'Weekend'}</th>
+                    <th class="py-2.5 px-4 font-medium text-amber-900 dark:text-amber-200">${currentLang === 'th' ? 'หยุดพิเศษ' : 'Special Hol'}</th>
                     <th class="py-2.5 px-5 font-semibold text-ink dark:text-slate-200">${currentLang === 'th' ? 'รวมทั้งหมด' : 'Grand Total'}</th>
                 </tr>
             `;
@@ -4388,7 +4392,8 @@ function renderSummaryTable(config) {
                 <tr class="text-ink-2 dark:text-slate-400 border-b border-rule dark:border-rule-dark text-[11px]">
                     <th class="py-2.5 px-5 text-left font-medium">${currentLang === 'th' ? 'แพทย์' : 'Doctor'}</th>
                     <th class="py-2.5 px-4 font-medium text-duty dark:text-duty-bright">${currentLang === 'th' ? 'ทำการ (จ-ศ)' : 'Weekday'}</th>
-                    <th class="py-2.5 px-4 font-medium text-signal dark:text-signal-bright">${currentLang === 'th' ? 'หยุด (ส-อา, พิเศษ)' : 'Weekend/Hol'}</th>
+                    <th class="py-2.5 px-4 font-medium text-signal dark:text-signal-bright">${currentLang === 'th' ? 'หยุด <span class="whitespace-nowrap">(ส-อา)</span>' : 'Weekend'}</th>
+                    <th class="py-2.5 px-4 font-medium text-amber-900 dark:text-amber-200">${currentLang === 'th' ? 'หยุดพิเศษ' : 'Special Hol'}</th>
                     <th class="py-2.5 px-5 font-semibold text-ink dark:text-slate-200">${currentLang === 'th' ? 'รวมทั้งหมด' : 'Grand Total'}</th>
                 </tr>
             `;
@@ -4426,7 +4431,8 @@ function renderSummaryTable(config) {
                     <td class="py-2.5 px-4 text-ink-2 dark:text-slate-400">${sum.afternoon || 0}</td>
                     <td class="py-2.5 px-4 text-ink-2 dark:text-slate-400">${sum.night || 0}</td>
                     <td class="py-2.5 px-4 text-duty dark:text-duty-bright font-medium">${sum.workdays}</td>
-                    <td class="py-2.5 px-4 text-signal dark:text-signal-bright font-medium">${sum.holidays}</td>
+                    <td class="py-2.5 px-4 text-signal dark:text-signal-bright font-medium">${sum.holidays - sum.special}</td>
+                    <td class="py-2.5 px-4 text-amber-900 dark:text-amber-200 font-medium">${sum.special}</td>
                     <td class="py-2.5 px-5 font-semibold text-ink dark:text-slate-100 text-[14px]">${sum.total}</td>
                 </tr>
             `;
@@ -4435,7 +4441,8 @@ function renderSummaryTable(config) {
                 <tr class="hover:bg-paper/70 dark:hover:bg-night/50 transition-colors">
                     <td class="py-2.5 px-5 text-left flex items-center gap-2"><span class="${DOC_COLOR(sum.name)}">${displayName}</span>${quotaIndicator}</td>
                     <td class="py-2.5 px-4 text-duty dark:text-duty-bright font-medium">${sum.workdays}</td>
-                    <td class="py-2.5 px-4 text-signal dark:text-signal-bright font-medium">${sum.holidays}</td>
+                    <td class="py-2.5 px-4 text-signal dark:text-signal-bright font-medium">${sum.holidays - sum.special}</td>
+                    <td class="py-2.5 px-4 text-amber-900 dark:text-amber-200 font-medium">${sum.special}</td>
                     <td class="py-2.5 px-5 font-semibold text-ink dark:text-slate-100 text-[14px]">${sum.total}</td>
                 </tr>
             `;
@@ -5195,29 +5202,30 @@ window.copySummary = function () {
     if (isShiftBased) {
         text =
             currentLang === 'th'
-                ? `📊 สรุปจำนวนเวร ${periodLabel('th')}\n---------------------------------------------------------------\nชื่อ      | เช้า(M) | บ่าย(A) | ดึก(N) | ทำการ | วันหยุด | รวม\n---------------------------------------------------------------\n`
-                : `📊 On-call Summary ${periodLabel('en')}\n---------------------------------------------------------------\nName     | Morning | Afternoon | Night | Weekdays | Holidays | Total\n---------------------------------------------------------------\n`;
+                ? `📊 สรุปจำนวนเวร ${periodLabel('th')}\n---------------------------------------------------------------\nชื่อ      | เช้า(M) | บ่าย(A) | ดึก(N) | ทำการ | ส-อา | หยุดพิเศษ | รวม\n---------------------------------------------------------------\n`
+                : `📊 On-call Summary ${periodLabel('en')}\n---------------------------------------------------------------\nName     | Morning | Afternoon | Night | Weekdays | Weekends | Special | Total\n---------------------------------------------------------------\n`;
     } else {
         text =
             currentLang === 'th'
-                ? `📊 สรุปจำนวนเวร ${periodLabel('th')}\n---------------------------------\nชื่อ      | ทำการ | วันหยุด | รวม\n---------------------------------\n`
-                : `📊 On-call Summary ${periodLabel('en')}\n---------------------------------\nName     | Weekdays | Holidays | Total\n---------------------------------\n`;
+                ? `📊 สรุปจำนวนเวร ${periodLabel('th')}\n---------------------------------\nชื่อ      | ทำการ | ส-อา | หยุดพิเศษ | รวม\n---------------------------------\n`
+                : `📊 On-call Summary ${periodLabel('en')}\n---------------------------------\nName     | Weekdays | Weekends | Special | Total\n---------------------------------\n`;
     }
 
     let totalShifts = 0;
     globalResult.summary.forEach((s) => {
         let name = s.name.padEnd(8, ' ');
         let w = String(s.workdays).padStart(3, ' ');
-        let h = String(s.holidays).padStart(3, ' ');
+        let h = String(s.holidays - s.special).padStart(3, ' ');
+        let sp = String(s.special).padStart(3, ' ');
         let t = String(s.total).padStart(3, ' ');
 
         if (isShiftBased) {
             let m = String(s.morning || 0).padStart(3, ' ');
             let a = String(s.afternoon || 0).padStart(3, ' ');
             let n = String(s.night || 0).padStart(3, ' ');
-            text += `${name} |  ${m}   |  ${a}   |  ${n}  | ${w}  |  ${h}  | ${t}\n`;
+            text += `${name} |  ${m}   |  ${a}   |  ${n}  | ${w}  |  ${h}  |  ${sp}  | ${t}\n`;
         } else {
-            text += `${name} | ${w}  |  ${h}  | ${t}\n`;
+            text += `${name} | ${w}  |  ${h}  |  ${sp}  | ${t}\n`;
         }
         totalShifts += s.total;
     });
@@ -5313,7 +5321,8 @@ window.exportToExcel = function () {
                           'เวรบ่าย (Afternoon)',
                           'เวรดึก (Night)',
                           'เวรวันทำการ (จ-ศ)',
-                          'เวรวันหยุด (ส-อา, พิเศษ)',
+                          'เวรวันหยุด (ส-อา)',
+                          'เวรวันหยุดพิเศษ',
                           'รวมทั้งหมด',
                       ]
                     : [
@@ -5322,17 +5331,25 @@ window.exportToExcel = function () {
                           'Afternoon',
                           'Night',
                           'Weekdays (Mon-Fri)',
-                          'Holidays (Sat-Sun, Special)',
+                          'Weekends (Sat-Sun)',
+                          'Special Holidays',
                           'Total Shifts',
                       ];
         } else {
             summaryHeaders =
                 currentLang === 'th'
-                    ? ['ชื่อแพทย์', 'เวรวันทำการ (จ-ศ)', 'เวรวันหยุด (ส-อา, พิเศษ)', 'รวมทั้งหมด']
+                    ? [
+                          'ชื่อแพทย์',
+                          'เวรวันทำการ (จ-ศ)',
+                          'เวรวันหยุด (ส-อา)',
+                          'เวรวันหยุดพิเศษ',
+                          'รวมทั้งหมด',
+                      ]
                     : [
                           'Doctor Name',
                           'Weekdays (Mon-Fri)',
-                          'Holidays (Sat-Sun, Special)',
+                          'Weekends (Sat-Sun)',
+                          'Special Holidays',
                           'Total Shifts',
                       ];
         }
@@ -5345,11 +5362,12 @@ window.exportToExcel = function () {
                     s.afternoon || 0,
                     s.night || 0,
                     s.workdays,
-                    s.holidays,
+                    s.holidays - s.special,
+                    s.special,
                     s.total,
                 ]);
             } else {
-                summaryData.push([s.name, s.workdays, s.holidays, s.total]);
+                summaryData.push([s.name, s.workdays, s.holidays - s.special, s.special, s.total]);
             }
         });
         const summaryWs = window.XLSX.utils.aoa_to_sheet(summaryData);

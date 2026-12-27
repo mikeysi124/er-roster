@@ -219,6 +219,17 @@
 
         /* Phones: each schedule row becomes a card; date + day on one line, duties underneath */
         @media (max-width: 767px) {
+            /* All 8 columns of a 3-shift summary fit a 390px screen, the special-holiday one included */
+            #summaryTableHeader th,
+            #summaryTableBody td {
+                padding-inline: .5rem;
+            }
+
+            #summaryTableHeader th:first-child,
+            #summaryTableBody td:first-child {
+                padding-left: 1.25rem;
+            }
+
             #tableViewContainer table {
                 min-width: 0;
             }
@@ -537,11 +548,12 @@
                             data-i18n="specialHolsLabel">วันหยุดพิเศษ</label>
                         <div id="structuredSpecialHolsContainer"
                             class="flex flex-wrap gap-2 p-3 bg-white dark:bg-night border border-rule dark:border-rule-dark rounded-md min-h-[50px] focus-within:border-duty focus-within:ring-1 focus-within:ring-duty transition-all cursor-text">
-                            <input type="text" id="inputSpecialHolsUI" data-i18n="addDatePlaceholder"
+                            <input type="text" id="inputSpecialHolsUI" aria-describedby="specialHolsDesc" data-i18n="addDatePlaceholder"
                                 placeholder="เพิ่มวัน..."
                                 class="flex-1 bg-transparent border-none outline-none text-sm min-w-[140px] py-0.5 text-ink dark:text-slate-100">
                         </div>
                         <input type="text" id="inputSpecialHols" class="hidden">
+                        <p id="specialHolsDesc" class="hint" data-i18n="specialHolsDesc">หยุดยาวให้ใส่เสาร์อาทิตย์ด้วย จะนับรวมในช่องหยุดพิเศษ</p>
                     </div>
                     <div
                         class="space-y-2 bg-paper dark:bg-night p-3 rounded-md border border-rule dark:border-rule-dark">
@@ -970,7 +982,9 @@
                                     <th class="py-2.5 px-4 font-medium text-duty dark:text-duty-bright"
                                         data-i18n="tableHeaderWorkdays">ทำการ (จ-ศ)</th>
                                     <th class="py-2.5 px-4 font-medium text-signal dark:text-signal-bright"
-                                        data-i18n="tableHeaderHolidays">หยุด (ส-อา, พิเศษ)</th>
+                                        data-i18n="tableHeaderHolidays">หยุด (ส-อา)</th>
+                                    <th class="py-2.5 px-4 font-medium text-amber-900 dark:text-amber-200"
+                                        data-i18n="tableHeaderSpecial">หยุดพิเศษ</th>
                                     <th class="py-2.5 px-5 font-semibold text-ink dark:text-slate-200"
                                         data-i18n="tableHeaderTotal">รวมทั้งหมด</th>
                                 </tr>

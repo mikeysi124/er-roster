@@ -92,10 +92,10 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
         const label = `${String(row.day).padStart(2)} ${row.dayName.slice(0, 3)}${row.isHoliday ? '*' : ' '}`;
         console.log(`${label} | ${part(0, cut[0])} | ${part(cut[0], cut[1])} | ${part(cut[1])}`);
     }
-    console.log('\nคน | รวม | เช้า | บ่าย | ดึก | วันหยุด');
+    console.log('\nคน | รวม | เช้า | บ่าย | ดึก | ส-อา | หยุดพิเศษ');
     for (const s of g.summary) {
         console.log(
-            `${s.name} | ${s.total} | ${s.morning} | ${s.afternoon} | ${s.night} | ${s.holidays}`
+            `${s.name} | ${s.total} | ${s.morning} | ${s.afternoon} | ${s.night} | ${s.holidays - s.special} | ${s.special}`
         );
         if (rc.nightCap > 0 && s.night > rc.nightCap)
             bad.push(`${s.name} ดึก ${s.night} เกิน cap ${rc.nightCap}`);

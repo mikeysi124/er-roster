@@ -479,6 +479,7 @@ async function runTest(name, testFn) {
                 name: 'DocA',
                 workdays: 1,
                 holidays: 0,
+                special: 0,
                 total: 1,
                 morning: 1,
                 afternoon: 0,

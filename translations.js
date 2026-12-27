@@ -267,7 +267,7 @@ const translations = {
         manualBtn: 'คู่มือ',
         manualTitle: 'คู่มือการใช้งานระบบจัดตารางเวร',
         manualIntro:
-            'ระบบจัดตารางเวรนี้ใช้ Smart Solver สร้างตารางตั้งต้น 1 แบบ แล้วลองปรับอีกอย่างน้อย 300 แบบ ให้คะแนนทุกแบบ และเลือกแบบที่เท่าเทียมที่สุด ค่าสุ่มที่ใช้คำนวณมาจากข้อมูลที่กรอก ดังนั้นข้อมูลชุดเดิมจะได้ตารางเดิมทุกครั้ง ระบบรองรับเงื่อนไขดังนี้:',
+            'ระบบจัดตารางเวรนี้ใช้ Smart Solver สร้างตารางตั้งต้น 1 แบบ แล้วลองปรับอีกอย่างน้อย 300 แบบ ให้คะแนนทุกแบบ และเลือกแบบที่ดีที่สุดในกลุ่มนั้น ค่าสุ่มที่ใช้คำนวณมาจากข้อมูลที่กรอก ดังนั้นข้อมูลชุดเดิมจะได้ตารางเดิมทุกครั้ง ระบบรองรับเงื่อนไขดังนี้:',
         manualSection1Title: '1. การจัดการแพทย์และบทบาท (Roles)',
         manualSection1Body:
             'เพิ่มชื่อแพทย์และกำหนดบทบาทผ่านแท็กและเมนูเลือก ระบบจะจัดเวรแยกตามกลุ่มบทบาทของแต่ละวัน หากต้องการกำหนดโควตาที่จำนวนไม่พอดีกับช่องเวร ให้เปิดใช้งาน Allow Blank Days เมื่อลบแพทย์ออก ชื่อนั้นจะถูกลบออกจากการล็อกเวรพิเศษ วันขอหยุด และการแก้ไขตารางด้วย',
@@ -533,7 +533,7 @@ const translations = {
         manualBtn: 'Manual',
         manualTitle: 'User Manual & Guide',
         manualIntro:
-            'This scheduler builds the roster with a Smart Solver. It creates a baseline roster, tries at least 300 seeded variations, scores each one and keeps the fairest. The seed comes from your inputs, so the same inputs always give the same roster. It supports these rules:',
+            'This scheduler builds the roster with a Smart Solver. It creates a baseline roster, tries at least 300 seeded variations, scores each one and keeps the best of them. The seed comes from your inputs, so the same inputs always give the same roster. It supports these rules:',
         manualSection1Title: '1. Doctors & Roles Setup',
         manualSection1Body:
             'Add doctors and assign roles with the tags and dropdowns. Duties are filled separately within each role group. To use exact quotas that do not match the slots, turn on Allow Blank Days. Removing a doctor also removes them from the special-duty lock, off requests and manual edits.',

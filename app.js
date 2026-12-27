@@ -2579,7 +2579,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                 return count;
             };
             // With a minimum or quotas to meet, stepping aside today can cost a duty later. Only the
-            // extra passes (keepRoom) do it for everyone then, and they win only if nothing gets worse.
+            // extra passes (keepRoom) do it for everyone then, and they have to clear noWorse() to win.
             const askAll = config.keepRoom || (!floorMode && !hasQuotas);
             // Asked of doctors without a pair too: one may be the only way to keep a pair apart later today
             const crowdsOut = (doc, slotIdx) => {
@@ -2871,7 +2871,7 @@ function scoreSchedule(candidate) {
     });
     score -= shortages * 15000;
 
-    // 1b. The night floor is effectively lexicographic: any shortfall loses to any schedule without one.
+    // 1b. The night floor is the heaviest single term, though three relaxed conflicts outweigh one shift.
     const floor = candidate.config?.minNightShifts || 0;
     if (floor > 0) {
         let shortfall = 0;

@@ -30,7 +30,7 @@ graph TD
         C3 -->|Constraint Filtering| C4[Pick best-ranked eligible doc]
         C3 -->|If Stuck: Cascade levels 2-5, or refuse in floor mode| C4
         C2 -->|Complete Schedule| C5[Calculate Penalty Score]
-        C5 -->|Keep highest score, i.e. least penalty| C6[globalResult]
+        C5 -->|Keep the best, section 4| C6[globalResult]
     end
 
     subgraph UI_Rendering [4. UI Rendering Engine]
@@ -82,7 +82,7 @@ The application's runtime memory is managed by several global variables declared
 
 ## 🧠 Detailed Breakdown of the Solver
 
-The core scheduling problem is NP-hard, meaning the number of possible schedule combinations grows exponentially with the number of doctors, roles, days, and constraints. An exact approach often gets stuck. The solver instead runs a **baseline greedy pass (randomness 0) plus 300 candidate greedy passes** whose doctor ranking is perturbed by noise from a **seeded** generator (section 9), scores every candidate, and keeps the best. This is a deterministic search over perturbed greedy runs, not Monte Carlo randomness: identical inputs give an identical roster.
+The core scheduling problem is NP-hard, meaning the number of possible schedule combinations grows exponentially with the number of doctors, roles, days, and constraints. An exact approach often gets stuck. The solver instead runs a **baseline greedy pass (randomness 0) plus 300 candidate greedy passes** whose doctor ranking is perturbed by noise from a **seeded** generator (section 9), scores every candidate, and keeps the best (section 4). A conflict pair under quotas or a minimum adds 101 more passes (section 3, step 10). This is a deterministic search over perturbed greedy runs, not Monte Carlo randomness: identical inputs give an identical roster.
 
 ### 1. The Parser: `parseUIConfig()`
 Before any scheduling runs, this function translates human input fields from the webpage into structured collections for the algorithm. *Note: All interactive UI components (dropdowns, chips, steppers) sync their data into hidden text fields (e.g. `inputDoctorRoles`, `inputConflicts`), preserving the parser's original comma-separated string logic.* It processes:
@@ -135,7 +135,7 @@ During standard selection (Cascade Level 1), the solver filters out doctors usin
 7.  **Holiday Spacing (`holidayAdjacent`)**: If `day` is a holiday/weekend, excludes doctors who worked on the immediately preceding holiday/weekend day (including across the period boundary on day 1).
 8.  **Special-pool hold**: On a locked day, other special-pool doctors are held back for the locked pick.
 9.  **Conflict List**: Excludes doctor `A` if doctor `B` is already scheduled on the same day and `A` is in `B`'s conflict list.
-10. **Room for the Rest of the Day (`crowdsOut`)**: Excludes a doctor if taking this slot would leave more of the day's open slots empty than a greedy fill from the same point does. `unfillable` runs both fills in slot order, doctors with the fewest conflicts first, and never goes back on a choice, so it can miss a way out even with a single pair: a slot counts when everyone who could take it is already in the plan, conflicts with someone in it or, with blanks allowed, is held back by the lock. As soon as the roster has one conflict pair, every doctor is tested, with or without a conflict of their own: a doctor without one can still be the only person able to take the night. With quotas or a night floor, stepping aside today can cost a required shift later, so the first 301 passes skip the test for the normal pick and apply it only to locked doctors who have a conflict. The 101 `keepRoom` passes test everyone. One of them wins only with a higher score and no more pairs on duty together, empty slots or duties short of the quotas or the minimum than the best roster so far, because the score alone can trade one for another.
+10. **Room for the Rest of the Day (`crowdsOut`)**: Excludes a doctor if taking this slot would leave more of the day's open slots empty than a greedy fill from the same point does. `unfillable` runs both fills in slot order, doctors with the fewest conflicts first, and never goes back on a choice, so it can miss a way out even with a single pair: a slot counts when everyone who could take it is already in the plan, conflicts with someone in it or, with blanks allowed, is held back by the lock. As soon as the roster has one conflict pair, every doctor is tested, with or without a conflict of their own: a doctor without one can still be the only person able to take the night. With quotas or a night floor, stepping aside today can cost a required shift later, so the first 301 passes skip the test for the normal pick and apply it only to locked doctors who have a conflict. The 101 `keepRoom` passes test everyone. One of them wins only with a higher score than the best roster so far and no higher total of pairs on duty together, empty slots or duties short of the quotas or the minimum (`noWorse`), because the score alone can trade one for another. These are totals before manual edits are put back: a duty can still move from one doctor to another, and every other relaxed rule counts only in the score.
 
 #### B. The Must-Fill Cascade (Fallback Levels)
 If all doctors are filtered out and the slot is empty:
@@ -187,11 +187,11 @@ Once a candidate schedule is built, the solver evaluates its quality by calculat
 
 $$Penalty = (S \times 15000) + (F \times 100000) + R + (G \times 80) + (\sigma_{total} \times 600) + (\sigma_{holiday} \times 1200) + (\sigma_{workday} \times 300) + V_{shift} + W + P$$
 
-`scoreSchedule` returns the negative of this penalty, so the **highest** returned score (closest to 0) is the best candidate.
+`scoreSchedule` returns the negative of this penalty, so a **higher** returned score (closer to 0) is better.
 
 Where:
 *   **$S$ (Shortages)**: Number of unfilled slots (`ขาดคน`), 15000 each.
-*   **$F$ (Floor shortfall)**: Total missing shifts below the night floor across all doctors, 100000 each, so any shortfall loses to any roster without one (section 5).
+*   **$F$ (Floor shortfall)**: Total missing shifts below the night floor across all doctors (section 5), 100000 each, the heaviest single term. Several lighter ones can still outweigh it: three relaxed conflicts cost 150000.
 *   **$R$ (Relaxation penalties)**: Per recorded relaxation: `conflict` 50000, `dayBeforeOff` 5000, `spacing` 1000, `special` 1000 (section 7).
 *   **$G$ (Gap Spacing Violations)**: For each pair of consecutive duties of a doctor closer than the internal `offDutyPeriod`, `(offDutyPeriod - gap) x 80`.
 *   **$\sigma_{total}, \sigma_{holiday}, \sigma_{workday}$ (Workload Variances)**: Standard deviations of total shifts assigned, holiday/weekend shifts assigned, and workday shifts assigned across the active doctor pool.
@@ -199,7 +199,7 @@ Where:
     $$V_{shift} = \sum_{doc \in doctors} \text{Variance}(\text{Morning}_{doc}, \text{Afternoon}_{doc}, \text{Night}_{doc}) \times 600$$
 *   **$W, P$ (Soft alternate, `chkSoftAlternate`)**: $W$ counts extra duties by the same doctor inside any 3-day window times `windowPenalty` (150; low 50, high 300); $P$ counts repeats of the same duty group on different days times `pairPenalty` (300; low 100, high 600).
 
-A schedule with a **smaller penalty** (higher score) is more balanced and contains fewer rule violations. The solver scores the baseline first, then each other candidate in turn, and replaces the best only on a strictly higher score, so ties keep the earlier candidate. The 101 `keepRoom` passes have to clear one more check (section 3, step 10).
+A **smaller penalty** (higher score) is better by the terms above, not on each of them: $R$ counts records, so a roster can score higher with one more pair on duty together. The solver scores the baseline first, then each other candidate in turn, and replaces the best only on a strictly higher score, so ties keep the earlier candidate. The 101 `keepRoom` passes have to clear one more check (section 3, step 10).
 
 ---
 

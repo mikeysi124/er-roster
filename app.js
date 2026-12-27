@@ -2556,24 +2556,32 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
             // shortcut: greedy, can miss a way out when forbidden pairs chain, do a full search if it shows
             const openTo = []; // per slot, filled in by whoCould
             const unfillable = (doc, slotIdx) => {
-                const team = doc ? [...chosenToday, doc] : [...chosenToday];
+                const team = [];
+                const barred = new Set(); // the team and everyone they may not work with
+                const join = (d) => {
+                    team.push(d);
+                    barred.add(d);
+                    foesOf.get(d).forEach((foe) => barred.add(foe));
+                };
+                chosenToday.forEach(join);
+                if (doc) join(doc);
                 let count = 0;
                 for (let j = selected.length; j < slotsPerDay; j++) {
                     if (j === slotIdx) continue;
                     openTo[j] ??= whoCould(j);
                     const next = openTo[j].find(
-                        (d) =>
-                            !team.some((other) => other === d || foesOf.get(d).has(other)) &&
-                            !(allowBlankDays && held(d, team))
+                        (d) => !barred.has(d) && !(allowBlankDays && held(d, team))
                     );
-                    if (next) team.push(next);
+                    if (next) join(next);
                     else count++;
                 }
                 return count;
             };
-            // Asked of doctors without a pair too: one may be the only way to keep a pair apart later today
+            // Asked of doctors without a pair too: one may be the only way to keep a pair apart later
+            // today. Not with a minimum or quotas to meet: stepping aside today can cost them a duty.
             const crowdsOut = (doc, slotIdx) => {
-                const left = anyFoes ? unfillable(doc, slotIdx) : 0;
+                const asked = foesOf.get(doc).size > 0 || (anyFoes && !floorMode && !hasQuotas);
+                const left = asked ? unfillable(doc, slotIdx) : 0;
                 return left > 0 && left > unfillable();
             };
 

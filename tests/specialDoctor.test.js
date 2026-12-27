@@ -184,8 +184,26 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
         w.eval(
             `offData = [{ id: 1, date: '1', names: 'C' }, { id: 2, date: '3', names: 'B, E' }];`
         );
-        const days = [...candidate().schedule].slice(0, 2).map(names);
-        assert.deepStrictEqual(together(days, ['A', 'D']), []);
+        assert.strictEqual(names(candidate().schedule[1]).join(), 'D,B,C');
+    });
+
+    // F has no forbidden pair. Stepping aside for the R1 slot would leave them a duty short of 8.
+    await test('lock: a doctor with no forbidden pair still gets their quota', async () => {
+        reset(w, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
+        setInput(w, 'chkAllowBlankDays', true);
+        setInput(w, 'chkRoleBased', true);
+        setInput(w, 'inputDoctorRoles', 'A:R1, B:R1, C:R2, D:R2, E:R2, F:R2, G:R2, H:R2');
+        setInput(w, 'inputDefaultRoleSlots', 'R1:1, R2:2');
+        setInput(w, 'inputRoleQuotas', 'R1:11, R2:8');
+        setInput(w, 'inputConflicts', 'A:B');
+        lockAllMonth('A, B, F');
+        w.eval(`offData = [
+            { id: 1, date: '28', names: 'G, H' },
+            { id: 2, date: '4', names: 'F' },
+            { id: 3, date: '6', names: 'F' },
+            { id: 4, date: '20', names: 'B' },
+        ];`);
+        assert.strictEqual((await roster()).flat().filter((n) => n === 'F').length, 8);
     });
 
     // S has to work with A to reach the minimum: refusing the roster would be worse than the warning

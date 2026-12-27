@@ -346,7 +346,7 @@ Here is a detailed breakdown of the functions in `app.js`:
     globalResult = { schedule, originalSchedule, relaxations, ...snapshot };
     pruneOverrides(...); applyManualOverrides(config);                 // section 4 of the override pipeline
     ```
-*   **Toasts**: Success shows `Schedule calculated successfully with Smart Solver!` plus ` (N warnings)` when `relaxations.length > 0`. A result with shortages shows a warning toast instead. A roster that is entirely shortages is rejected as impossible.
+*   **Toasts**: Success shows `Schedule calculated successfully with Smart Solver!` plus ` (N warnings)` when `relaxations.length > 0`. A result with shortages shows a warning toast instead. When a doctor ends up below their quota, manual overrides included, the toast is a warning too and names each one with the duties missing (`quotaShortText`). A roster that is entirely shortages is rejected as impossible.
 
 #### `generateSingleScheduleCandidate(randomness, config)`
 *   **Inputs**: `randomness` (0 = pure greedy, >0 = scales the seeded ranking noise), `config` (object containing parsed constraints, including the seeded `rng`).
@@ -600,7 +600,7 @@ The system employs a comprehensive Node.js test suite (`tests/*.test.js`, 52 sui
 9. **Random rosters (`randomRosters.test.js`)**: Seeded random settings, two months in a row, judged by rules written in the test itself. Fails on a broken hard rule, on a relaxed rule missing from `relaxations`, and on a relaxed rule or empty slot that one other doctor could have covered without breaking anything. Quotas, the night floor and role + shift mode are not sampled.
 
 ### UI Surface Notes ("duty sheet" design)
-Logic-relevant UI behaviour: toasts (`aria-live` polite, assertive for errors) and `#relaxationPanel` announce results to screen readers; the coverage band shows total / shortages / average; the fairness row ring is red for the doctors furthest from the mean; the print header carries title and period. Styling details live in `DESIGN_SYSTEM.md`.
+Logic-relevant UI behaviour: toasts (`aria-live` polite, assertive for errors), `#relaxationPanel` and `#quotaNote` announce results to screen readers; the coverage band shows total / shortages / average; the fairness row ring is red for the doctors furthest from the mean; the print header carries title and period. Styling details live in `DESIGN_SYSTEM.md`.
 
 ### Resolved Logic Anomalies
 During the recent test suite expansion and auditing phase, several significant logic flaws were discovered and successfully resolved:

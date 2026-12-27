@@ -988,8 +988,8 @@ function showToast(msg, isError = false) {
 
     if (isError) {
         toastContent.className =
-            'flex items-center gap-3 px-4 py-3 rounded-md shadow-2xl font-medium text-[13px] border bg-signal/10 text-signal dark:text-signal-bright border-signal/30';
-        toastContent.innerHTML = `<i data-lucide="alert-circle" class="w-5 h-5 text-signal-bright"></i> <span id="toastMsg" class="whitespace-pre-line">${safeMsg}</span>`;
+            'flex items-center gap-3 px-4 py-3 rounded-md shadow-2xl font-medium text-[13px] border bg-white dark:bg-sheet-dark text-signal dark:text-signal-bright border-signal/30';
+        toastContent.innerHTML = `<i data-lucide="alert-circle" class="w-5 h-5 shrink-0 text-signal-bright"></i> <span id="toastMsg" class="whitespace-pre-line">${safeMsg}</span>`;
     } else {
         toastContent.className =
             'flex items-center gap-3 px-4 py-3 rounded-md shadow-2xl font-medium text-[13px] border bg-ink dark:bg-sheet-dark text-white border-ink dark:border-rule-dark';
@@ -3390,19 +3390,24 @@ async function runScheduleOnce() {
             lucide.createIcons();
         }
 
+        const quotaShort = quotaShortText(config);
+        const quotaLine = quotaShort && `\n${quotaShort}`;
         if (shortages > 0) {
             showToast(
-                currentLang === 'th'
+                (currentLang === 'th'
                     ? 'จัดตารางเวรเสร็จสิ้น แต่บางเวรขาดคนเนื่องจากเงื่อนไขโควตาแบบเป๊ะขัดแย้งกัน'
-                    : 'Schedule completed, but some slots could not be filled strictly due to constraint conflicts.',
+                    : 'Schedule completed, but some slots could not be filled strictly due to constraint conflicts.') +
+                    quotaLine,
                 true
             );
         } else {
             const n = globalResult.relaxations.length;
             showToast(
-                currentLang === 'th'
-                    ? `จัดตารางเวรด้วย Smart Solver สำเร็จ!${n ? ` (คำเตือน ${n} รายการ)` : ''}`
-                    : `Schedule calculated successfully with Smart Solver!${n ? ` (${n} warnings)` : ''}`
+                (currentLang === 'th'
+                    ? `${quotaShort ? 'จัดตารางเวรเสร็จสิ้น' : 'จัดตารางเวรด้วย Smart Solver สำเร็จ!'}${n ? ` (คำเตือน ${n} รายการ)` : ''}`
+                    : `${quotaShort ? 'Schedule completed' : 'Schedule calculated successfully with Smart Solver!'}${n ? ` (${n} warnings)` : ''}`) +
+                    quotaLine,
+                quotaShort !== ''
             );
         }
         toastDroppedOverrides(droppedOverrides);
@@ -4497,6 +4502,22 @@ function renderSummaryTable(config) {
     const sumTotalCount = document.getElementById('sumTotalCount');
     if (sumTotalCount) sumTotalCount.innerText = totalShifts;
     renderFairnessStrip(globalResult.summary);
+
+    const quotaNote = document.getElementById('quotaNote');
+    if (quotaNote) {
+        quotaNote.textContent = quotaShortText(config);
+        quotaNote.classList[quotaNote.textContent ? 'remove' : 'add']('hidden');
+    }
+}
+
+// Names each doctor below their quota on the roster shown, manual edits included; '' when nobody is
+function quotaShortText(config) {
+    const t = translations[currentLang];
+    const short = globalResult.summary
+        .map(({ name, total }) => [name, (config.quota[getQuotaKey(name, config)] || 0) - total])
+        .filter(([, missing]) => missing > 0)
+        .map(([name, missing]) => `${name} ${t.quotaShortBy.replace('{n}', missing)}`);
+    return short.length > 0 ? `${t.quotaShort} ${short.join(', ')}` : '';
 }
 
 // Compact per-doctor totals; the doctor(s) furthest from the mean get a red ring

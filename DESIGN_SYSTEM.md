@@ -146,6 +146,9 @@ no rule. Title with count, a one-line `ink-2` hint, then a bulleted list with on
 per day (date label, relaxed rule, doctor names). It is `role="status"` with
 `aria-live="polite"`.
 
+`#quotaNote`, right under it, has the same look and role: one line naming each doctor below
+their quota and how many duties are missing, hidden when nobody is.
+
 ## Toasts
 
 - `#toast` is `role="status"`, `aria-atomic="true"`; `showToast` sets `aria-live` to

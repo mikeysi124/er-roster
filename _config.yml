@@ -1,0 +1,5 @@
+# GitHub Pages: working notes stay off the site (they are still public in the repo)
+exclude:
+  - ER-ROSTER-HANDOFF.md
+  - HISTORY.md
+  - CLAUDE.md

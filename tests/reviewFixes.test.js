@@ -87,6 +87,30 @@ const runRoster = (cfg, breakApp) =>
         assert.strictEqual(warned.length, 1, JSON.stringify(w.toasts));
     });
 
+    await test('the senior and locked lists follow the cleaned names, and a stranger is named', async () => {
+        reset(w);
+        const lists = (senior, locked) => ({
+            doctors: [' A  B ', 'C', 'D', 'E'],
+            inputs: { inputSeniorDocs: senior, inputSpecialDocs: locked },
+            checkboxes: { chkUseSpecialRule: true },
+        });
+        const inUse = () =>
+            snap(w, '(({ seniors, specialDocs }) => [seniors, specialDocs])(resultConfig())');
+        const warned = () => w.toasts.filter((t) => t.isError && /ZZ|YY/.test(t.msg));
+        await importJSON(w, shiftConfig(lists(' A  B , D', 'C, A  B')));
+        assert.deepStrictEqual(inUse(), [
+            ['A B', 'D'],
+            ['C', 'A B'],
+        ]);
+        assert.deepStrictEqual(warned(), []);
+
+        // Nobody known is left on either list, so both rules go off: not without a word
+        await importJSON(w, shiftConfig(lists('ZZ', 'YY')));
+        assert.deepStrictEqual(inUse(), [[], []]);
+        assert.strictEqual(warned().length, 1, JSON.stringify(w.toasts));
+        assert.match(warned()[0].msg, /ZZ, YY/);
+    });
+
     // Night-only month, one doctor a night, then the next month in the same tab
     const twoMonths = async (gapJan, gapFeb) => {
         reset(w, ['A', 'B', 'C', 'D', 'E', 'F']);
@@ -297,11 +321,17 @@ const runRoster = (cfg, breakApp) =>
             parseUIConfig = () => Object.assign(real(), ${JSON.stringify(rule)});
         })()`;
         const misspelt = { ...cfg, inputs: { ...cfg.inputs, inputSeniorDocs: 'A, B, c' } };
-        const [good, noShifts, noSeniors, unknown] = await Promise.all([
+        const emptied = { ...cfg, manualOverrides: { 5: { 0: '-' }, 6: { 2: '-', 3: '-' } } };
+        const [good, noShifts, noSeniors, unknown, short, hidden] = await Promise.all([
             runRoster(cfg),
             runRoster(cfg, without({ shiftOffMap: {} })),
             runRoster(cfg, without({ seniors: [] })),
             runRoster(misspelt),
+            runRoster(emptied),
+            runRoster(
+                emptied,
+                'markShort = (config, edits) => edits; validateEdits = () => ({ ok: true })'
+            ),
         ]);
         assert.strictEqual(good.code, 0, good.out.slice(-300));
         // Only A is there on the 3rd, for the afternoon, and nobody has the night before a day off.
@@ -316,6 +346,11 @@ const runRoster = (cfg, breakApp) =>
         assert.match(noSeniors.out, /เวร(เช้า|บ่าย|ดึก)ไม่มีรุ่นพี่ \d+\n/);
         assert.strictEqual(unknown.code, 1);
         assert.match(unknown.out, /รุ่นพี่มีชื่อ c ที่ไม่อยู่ในรายชื่อ/);
+        // Emptied by hand on the 5th and the whole night of the 6th: 2 more are short, and it is said
+        assert.strictEqual(short.code, 0, short.out.slice(-300));
+        assert.match(short.out, /ช่องขาดคน 5 · /);
+        assert.strictEqual(hidden.code, 1);
+        assert.match(hidden.out, /ไม่ขึ้นว่าขาดคน 5\n.*ไม่ขึ้นว่าขาดคน 6\n/s);
     });
 
     await test('run-roster.js says why the app refused a file', async () => {

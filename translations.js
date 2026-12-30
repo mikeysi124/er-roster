@@ -255,7 +255,7 @@ const translations = {
         importInvalid: 'ไฟล์ตั้งค่าไม่ถูกต้อง ไม่มีการเปลี่ยนแปลงข้อมูล',
         exportNotOnScreen:
             'ไฟล์นี้เก็บค่าที่กรอกอยู่ ไม่ใช่ตารางบนจอ ซึ่งมาจากค่าก่อนหน้า ถ้าจะเก็บตารางบนจอ ใช้ปุ่มโหลด .xlsx',
-        importOffUnknown: 'ตัดวันขอหยุดของชื่อที่ไม่อยู่ในรายชื่อแพทย์: {names}',
+        importUnknownNames: 'ตัดชื่อที่ไม่อยู่ในรายชื่อแพทย์ออก: {names}',
         yearInvalid: 'กรุณาระบุปีให้ถูกต้อง (4 หลัก เช่น 2026 หรือ 2569)',
         monthInvalid: 'กรุณาระบุเดือนให้ถูกต้อง (1-12)',
         overridesCleared: 'ล้างการแก้ไขเวรด้วยมือแล้ว เพราะเปลี่ยนช่วงเวลา',
@@ -541,7 +541,7 @@ const translations = {
         importInvalid: 'Invalid config file. Nothing was changed.',
         exportNotOnScreen:
             'This file holds the settings now filled in, not the roster on screen, which came from earlier ones. To keep that roster, use Export .xlsx.',
-        importOffUnknown: 'Off requests dropped, not in the doctor list: {names}',
+        importUnknownNames: 'Left out, not in the doctor list: {names}',
         yearInvalid: 'Enter a valid year (4 digits, e.g. 2026 or 2569).',
         monthInvalid: 'Enter a valid month (1-12).',
         overridesCleared: 'Manual edits were cleared because the period changed.',

@@ -271,6 +271,159 @@ const SHORTAGE = '__SHORTAGE__';
         assert.deepStrictEqual(snap(w, 'globalResult.relaxations'), [], 'no rule bends for it');
     });
 
+    await test('a slot emptied by hand is short, except on a night that may run short', async () => {
+        const short = () => parseInt(w.document.getElementById('statShortages').textContent, 10);
+        const empty = (day, slot) => w.updateDoctorAssignment(day, slot, -2);
+        setup(['A', 'B'], {
+            slots: [0, 0, 1],
+            inputs: { inputSeniorDocs: 'A' },
+            ticks: { chkAllowHolidayPairs: true },
+        });
+        await run();
+        empty(1, 0);
+        assert.deepStrictEqual(names()[0], [SHORTAGE]);
+        assert.strictEqual(short(), 1);
+
+        // One of two nights may stay empty, and B is away on the 1st
+        const docs = ['A', 'B', 'C', 'D'];
+        setup(docs, {
+            slots: [1, 0, 2],
+            off: [{ date: '1', names: 'B, C' }],
+            inputs: { inputNightOptional: 1 },
+            ticks: { chkAllowHolidayPairs: true },
+        });
+        const [first] = await run();
+        assert.strictEqual(first[2], '-');
+        assert.strictEqual(short(), 0);
+        const [morning, night] = first.map((n) => docs.indexOf(n));
+        // From one night slot to the other: as many work the night as before
+        const swap = [
+            { day: 1, slotIndex: 1, docIndex: -2 },
+            { day: 1, slotIndex: 2, docIndex: night },
+        ];
+        assert.strictEqual(w.applyPairedEdits(swap), true);
+        assert.deepStrictEqual(names()[0], [first[0], '-', first[1]]);
+        assert.strictEqual(short(), 0);
+        // The morning doctor dragged onto the open night leaves a morning nobody works
+        const drag = [
+            { day: 1, slotIndex: 0, docIndex: -2 },
+            { day: 1, slotIndex: 1, docIndex: morning },
+        ];
+        assert.strictEqual(w.applyPairedEdits(drag), true);
+        assert.deepStrictEqual(names()[0], [SHORTAGE, first[0], first[1]]);
+        assert.strictEqual(short(), 1);
+        // The night may lose one of the two, not both. Back to automatic is an edit like any other
+        empty(1, 1);
+        assert.deepStrictEqual(names()[0], [SHORTAGE, '-', first[1]]);
+        w.resetSlotToAuto(1, 2);
+        assert.deepStrictEqual(names()[0], [SHORTAGE, '-', SHORTAGE]);
+        assert.strictEqual(short(), 2);
+        w.undoLastAction();
+        assert.deepStrictEqual(names()[0], [SHORTAGE, '-', first[1]]);
+
+        // A file made before says "open" for all of them; every edit in it stays
+        const saved = snap(w, 'getCurrentConfig()');
+        const manualOverrides = { 1: { 0: '-', 1: '-', 2: '-' }, 2: { 0: SHORTAGE } };
+        await importJSON(w, { ...saved, manualOverrides });
+        assert.deepStrictEqual(names()[0], [SHORTAGE, '-', SHORTAGE]);
+        assert.strictEqual(names()[1][0], SHORTAGE);
+        assert.strictEqual(short(), 3);
+
+        // Outside shift mode "open" is what the user says it is
+        setup(docs, { ticks: { chkShiftBased: false } });
+        await run();
+        empty(1, 0);
+        assert.strictEqual(names()[0][0], '-');
+        assert.strictEqual(short(), 0);
+    });
+
+    await test('the menu offers an open slot only where one can stay', async () => {
+        const offered = (slot) => {
+            const id = `tablecelldropdown-1-${slot}`;
+            const table = w.document.getElementById(id).innerHTML;
+            w.innerWidth = 390;
+            w.openCellDropdown({ stopPropagation() {}, currentTarget: w.document.body }, id);
+            w.innerWidth = 1024;
+            const phone = w.document.getElementById('mobileDoctorList').innerHTML;
+            w.closeMobileSheet();
+            const has = (html) => html.includes(`updateDoctorAssignment(1, ${slot}, -2)`);
+            assert.ok(phone.includes(`updateDoctorAssignment(1, ${slot}, -1)`), 'the sheet is up');
+            assert.strictEqual(has(table), has(phone), `slot ${slot}: table and phone differ`);
+            return has(table);
+        };
+        const docs = ['A', 'B', 'C', 'D', 'E', 'F'];
+        for (const [chkShiftBased, inputNightOptional, want] of [
+            [true, 0, [false, false, false, false]],
+            [true, 1, [false, false, true, true]],
+            [false, 0, [true, true]],
+        ]) {
+            setup(docs, {
+                slots: [1, 1, 2],
+                inputs: { inputNightOptional },
+                ticks: { chkShiftBased },
+            });
+            await run();
+            assert.deepStrictEqual(
+                want.map((_, slot) => offered(slot)),
+                want
+            );
+        }
+    });
+
+    await test('the copied table and the Excel file tell a short slot from an open one', async () => {
+        let copied = '';
+        Object.defineProperty(w.navigator, 'clipboard', {
+            value: { writeText: async (t) => (copied = t) },
+            configurable: true,
+        });
+        const sheets = [];
+        w.XLSX = {
+            utils: {
+                aoa_to_sheet: (rows) => sheets.push(rows),
+                book_new: () => ({}),
+                book_append_sheet: () => {},
+            },
+            writeFile: () => {},
+        };
+        setup(['A', 'B'], {
+            slots: [1, 0, 2],
+            off: [{ date: '1', names: 'A, B' }],
+            inputs: { inputNightOptional: 1, inputNoDuty: '2' },
+        });
+        const days = await run();
+        assert.deepStrictEqual(days[0], [SHORTAGE, SHORTAGE, '-']);
+        for (const [lang, word] of [
+            ['th', /ขาดคน/],
+            ['en', /Shortage/],
+        ]) {
+            w.eval(`currentLang = '${lang}'`);
+            sheets.length = 0;
+            w.exportToExcel();
+            w.copyScheduleForExcel();
+            const lines = copied.split('\n').map((l) => l.split('\t'));
+            for (const rows of [lines, sheets[0]]) {
+                const [morning, night, open] = [...rows[1]].slice(2, 5);
+                assert.match(morning, word);
+                assert.match(night, word);
+                assert.strictEqual(open, '');
+                assert.deepStrictEqual([...rows[2]].slice(2, 5), ['', '', ''], 'no duty that day');
+            }
+        }
+    });
+
+    await test('of two rosters alike, the one with fewer open nights wins', async () => {
+        setup(['A', 'B', 'C', 'D'], { inputs: { inputNightOptional: 0 } });
+        await run();
+        const score = (name) =>
+            w.eval(`(() => {
+                const trial = generateSingleScheduleCandidate(0, parseUIConfig());
+                if (${JSON.stringify(name)}) trial.schedule[9].selectedDocs[2].name = ${JSON.stringify(name)};
+                return scoreSchedule(trial);
+            })()`);
+        const [full, open, shortage] = [score(''), score('-'), score(SHORTAGE)];
+        assert.ok(full > open && open > shortage, `${full} ${open} ${shortage}`);
+    });
+
     await test('a file keeps the five rules, and one without them switches them off', async () => {
         setup(['A', 'B', 'C', 'H', 'I', 'J'], {
             slots: [1, 1, 2],
@@ -349,6 +502,7 @@ const SHORTAGE = '__SHORTAGE__';
         assert.deepStrictEqual(snap(w, 'offData'), [{ id: 1, date: '3', names: 'A' }]);
 
         await change(doc.getElementById('chkAllowHolidayPairs'), true);
+        assert.strictEqual(snap(w, 'resultConfig()').allowHolidayPairs, true, 'made again at once');
         await change(doc.getElementById('inputNightOptional'), '1');
         const boxes = () => [...doc.querySelectorAll('#seniorDocsCheckboxList input')];
         assert.deepStrictEqual(

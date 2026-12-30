@@ -7,7 +7,7 @@
 // rules count them. Leave out a day not known, [] is a day nobody worked.
 // Runs the real app through tests/domHarness.js, prints the table and re-checks on its own:
 // off requests and shifts off, one duty a day, no morning after a night, the night cap, a senior on
-// every shift.
+// every shift, no empty slot that does not say it is short.
 // Off dates are day numbers in a month, DD/MM/YYYY in a custom date range, as in the app.
 // shortcut: 3-shift mode only, extend when a roster in another mode has to run here
 const fs = require('fs');
@@ -113,6 +113,10 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
             if (seniors.length && team.length && !team.some((n) => ['ขาด', ...seniors].includes(n)))
                 bad.push(`เวร${shift}ไม่มีรุ่นพี่ ${dayText(row.day)}`);
         }
+        const nights = names.slice(cut[1]).filter((n) => n !== '-').length;
+        const tooFew = nights < rc.nightSlots - rc.nightOptional;
+        if (!row.isNoDuty && (tooFew || names.slice(0, cut[1]).includes('-')))
+            bad.push(`มีช่องว่างที่ไม่ขึ้นว่าขาดคน ${dayText(row.day)}`);
         names.forEach((n, i) => {
             if (off.has(`${row.day}|${n}`)) bad.push(`${n} ลงเวรวันขอหยุด ${dayText(row.day)}`);
             if (shiftOff.has(`${row.day}${shiftOf(i)}|${n}`))

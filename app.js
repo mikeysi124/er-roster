@@ -3653,13 +3653,13 @@ function applyManualOverrides(config) {
     });
     applicable.sort((a, b) => a.day - b.day || a.slotIndex - b.slotIndex);
     const dropped = [];
-    while (applicable.length > 0 && !validateEdits(config, applicable).ok) {
+    while (applicable.length > 0 && !validateEdits(config, markShort(config, applicable)).ok) {
         const bad = applicable.pop();
         dropped.push(bad);
         delete manualOverrides[bad.day][bad.slotIndex];
         if (Object.keys(manualOverrides[bad.day]).length === 0) delete manualOverrides[bad.day];
     }
-    applicable.forEach(({ day, slotIndex, doc }) => {
+    markShort(config, applicable).forEach(({ day, slotIndex, doc }) => {
         const dayRow = globalResult.schedule[day - 1];
         dayRow.selectedDocs[slotIndex] = {
             name: doc,
@@ -4029,6 +4029,30 @@ function updateTargetedCellDOM(day, slotIndex) {
     if (noteCellCal) noteCellCal.innerHTML = noteHtmlCal;
 }
 
+// Where the menu offers to leave a slot open. In shift mode that is a night which may run short, or
+// which the minimum may have given an extra doctor.
+const mayStayOpen = (config, slotIndex) =>
+    !config.isShiftBased ||
+    (shiftAt(slotIndex, config) === 'N' && (config.nightOptional > 0 || config.minNightShifts > 0));
+
+// Edits as the roster shows them: a slot emptied by hand is short, except on a night that keeps
+// enough slots without it. Outside shift mode open is the user's own word.
+function markShort(config, edits) {
+    if (!config.isShiftBased) return edits;
+    return edits.map((e) => {
+        const row = globalResult.schedule[e.day - 1];
+        if (e.doc !== '-' || !row || row.isNoDuty) return e;
+        const kept = row.selectedDocs.filter((s, i) => {
+            const edit = edits.find((x) => x.day === e.day && x.slotIndex === i);
+            // Of several emptied at once the first may stay open, the later ones are short
+            const open = edit ? edit.doc === '-' && i <= e.slotIndex : s.name === '-';
+            return shiftAt(i, config) === 'N' && !open;
+        }).length;
+        const enough = kept >= config.nightSlots - config.nightOptional;
+        return shiftAt(e.slotIndex, config) === 'N' && enough ? e : { ...e, doc: SHORTAGE_MARKER };
+    });
+}
+
 // Check proposed slot replacements (applied together as one unit) against the hard rules on the
 // displayed schedule. edits: [{ day, slotIndex, doc }]. Returns the first failing rule:
 // { ok, reason, detail }. A single edit is the normal dropdown pick; two edits are a drag swap,
@@ -4207,17 +4231,21 @@ const toastEditRejected = (v) => {
 // edits: [{ day, slotIndex, docIndex }]. Returns false (nothing changed, toast shown) if illegal.
 window.applyPairedEdits = function (edits) {
     if (!globalResult) return false;
-    const resolved = edits.map((e) => ({
-        day: e.day,
-        slotIndex: e.slotIndex,
-        doc:
-            e.docIndex === -1
-                ? SHORTAGE_MARKER
-                : e.docIndex >= 0
-                  ? globalResult.doctors[e.docIndex]
-                  : '-',
-    }));
-    const v = validateEdits(resultConfig(), resolved);
+    const config = resultConfig();
+    const resolved = markShort(
+        config,
+        edits.map((e) => ({
+            day: e.day,
+            slotIndex: e.slotIndex,
+            doc:
+                e.docIndex === -1
+                    ? SHORTAGE_MARKER
+                    : e.docIndex >= 0
+                      ? globalResult.doctors[e.docIndex]
+                      : '-',
+        }))
+    );
+    const v = validateEdits(config, resolved);
     if (!v.ok) {
         toastEditRejected(v);
         return false;
@@ -4225,7 +4253,10 @@ window.applyPairedEdits = function (edits) {
     pushToUndoStack();
     window.isDragAndDropOperation = true;
     try {
-        edits.forEach((e) => window.updateDoctorAssignment(e.day, e.slotIndex, e.docIndex));
+        edits.forEach((e, i) => {
+            const short = resolved[i].doc === SHORTAGE_MARKER;
+            window.updateDoctorAssignment(e.day, e.slotIndex, short ? -1 : e.docIndex);
+        });
     } finally {
         window.isDragAndDropOperation = false;
     }
@@ -4248,6 +4279,7 @@ window.updateDoctorAssignment = function (day, slotIndex, docIndex) {
     // Hard rules first. Drag/drop moves are validated as a pair by applyPairedEdits, which
     // then sets the flag so the transient single-step state is not re-checked here.
     if (!window.isDragAndDropOperation) {
+        newDoctor = markShort(config, [{ day, slotIndex, doc: newDoctor }])[0].doc;
         const v = validateManualAssignment(config, day, slotIndex, newDoctor);
         if (!v.ok) {
             toastEditRejected(v);
@@ -4462,8 +4494,11 @@ window.resetSlotToAuto = function (day, slotIndex) {
         globalResult &&
         globalResult.originalSchedule &&
         globalResult.originalSchedule[day - 1].selectedDocs[slotIndex];
-    if (autoDoc) {
-        const v = validateEdits(resultConfig(), [{ day, slotIndex, doc: autoDoc.name }]);
+    const [auto] = autoDoc
+        ? markShort(resultConfig(), [{ day, slotIndex, doc: autoDoc.name }])
+        : [];
+    if (auto) {
+        const v = validateEdits(resultConfig(), [auto]);
         if (!v.ok) {
             toastEditRejected(v);
             return;
@@ -4478,9 +4513,8 @@ window.resetSlotToAuto = function (day, slotIndex) {
     }
 
     if (globalResult && globalResult.originalSchedule) {
-        const autoDoc = globalResult.originalSchedule[day - 1].selectedDocs[slotIndex];
         globalResult.schedule[day - 1].selectedDocs[slotIndex] = {
-            name: autoDoc ? autoDoc.name : '',
+            name: auto ? auto.doc : '',
             role: autoDoc ? autoDoc.role : 'Default',
         };
         const config = resultConfig();
@@ -5197,10 +5231,11 @@ function getCellDropdownOptionsHtml(day, slotIndex, currentDoc, config) {
     optionsHtml += `
         <div class="border-t border-rule dark:border-rule-dark my-1"></div>
         <button onclick="updateDoctorAssignment(${day}, ${slotIndex}, -1)" class="${btnClassBase} hover:bg-signal/5 ${isShortage} border-b border-rule dark:border-rule-dark">
-            ⚠️ <span>${translations[currentLang].shortageSlot || 'ขาดคน'}</span>
+            <span>${translations[currentLang].shortageSlot}</span>
         </button>
     `;
 
+    if (!mayStayOpen(config, slotIndex)) return optionsHtml;
     const isNone =
         currentDoc === '-' || currentDoc === ''
             ? 'bg-paper dark:bg-night font-medium border-l-2 border-ink-2'
@@ -5281,7 +5316,8 @@ window.openCellDropdown = function (event, dropdownId) {
         });
 
         optionsHtml += `<button onclick="updateDoctorAssignment(${day}, ${slotIndex}, -1); closeMobileSheet();" class="w-full min-h-[48px] py-3 text-[15px] border-b border-rule dark:border-rule-dark text-left text-signal dark:text-signal-bright font-medium transition-colors">${T.shortageSlot}</button>`;
-        optionsHtml += `<button onclick="updateDoctorAssignment(${day}, ${slotIndex}, -2); closeMobileSheet();" class="w-full min-h-[48px] py-3 text-[15px] border-b border-rule dark:border-rule-dark text-left text-ink-2/70 dark:text-slate-500 font-medium transition-colors">${T.emptySlot}</button>`;
+        if (mayStayOpen(ctx.config, slotIndex))
+            optionsHtml += `<button onclick="updateDoctorAssignment(${day}, ${slotIndex}, -2); closeMobileSheet();" class="w-full min-h-[48px] py-3 text-[15px] border-b border-rule dark:border-rule-dark text-left text-ink-2/70 dark:text-slate-500 font-medium transition-colors">${T.emptySlot}</button>`;
 
         listContainer.innerHTML = optionsHtml;
         const sheet = document.getElementById('mobileDoctorSheet');
@@ -5406,9 +5442,10 @@ window.copyScheduleForExcel = function () {
         for (let i = 0; i < globalResult.maxSlots; i++) {
             let docObj = row.selectedDocs[i];
             let doc = docObj ? docObj.name : '';
+            // A blank cell needs nobody: a night left open or a day without duty
             if (doc === SHORTAGE_MARKER) {
-                doc = '';
-            } else if (doc === '-' || doc === '') {
+                doc = translations[currentLang].shortageSlot;
+            } else if (doc === '-') {
                 doc = '';
             }
             tsvData += `${doc}\t`;
@@ -5515,8 +5552,8 @@ window.exportToExcel = function () {
                 let docObj = r.selectedDocs[i];
                 let doc = docObj ? docObj.name : '';
                 if (doc === SHORTAGE_MARKER) {
-                    doc = '';
-                } else if (doc === '-' || doc === '') {
+                    doc = translations[currentLang].shortageSlot;
+                } else if (doc === '-') {
                     doc = '';
                 }
                 rowData.push(doc);
@@ -5992,7 +6029,16 @@ function sanitizeConfig(raw) {
     }
     const known = (n) => raw.doctors == null || config.doctors.includes(n);
     const roster = config.doctors || doctors; // a file without a list keeps the current one
-    const unknownOff = new Set();
+    // The names of a list that are in the roster, cleaned like it; the user is told of the others
+    const unknownNames = new Set();
+    const knownNames = (text) =>
+        text
+            .split(',')
+            .map((n) => sanitizeName(n))
+            .filter((n) => n && (roster.includes(n) || !unknownNames.add(n)))
+            .join(', ');
+    for (const id of ['inputSeniorDocs', 'inputSpecialDocs'])
+        if (config.inputs?.[id]) config.inputs[id] = knownNames(config.inputs[id]);
     if (raw.offData != null) {
         // Taken for a whole day off, or left out, it would change the roster without a word
         const odd = raw.offData.find((r) => r?.shifts && !OFF_SHIFTS.includes(r.shifts));
@@ -6004,14 +6050,7 @@ function sanitizeConfig(raw) {
         config.offData = withIds(raw.offData).map((r) => ({
             id: r.id,
             date: scalar(r.date),
-            names:
-                typeof r.names === 'string'
-                    ? r.names
-                          .split(',')
-                          .map((n) => sanitizeName(n))
-                          .filter((n) => n && (roster.includes(n) || !unknownOff.add(n)))
-                          .join(', ')
-                    : '',
+            names: typeof r.names === 'string' ? knownNames(r.names) : '',
             ...(r.shifts && { shifts: r.shifts }), // last, as in a row made on the page: the seed reads the order
         }));
     }
@@ -6079,9 +6118,9 @@ function sanitizeConfig(raw) {
             });
         }
     }
-    // ponytail: the free-text inputs (inputDoctorRoles, inputConflicts, inputSpecialDocs) are not
-    // rewritten on a rename; a name containing ':' is unparseable in their "A:R1" format anyway.
-    return { ok: true, config, unknownOff: [...unknownOff] };
+    // ponytail: the free-text inputs (inputDoctorRoles, inputConflicts) are not rewritten on a
+    // rename; a name containing ':' is unparseable in their "A:R1" format anyway.
+    return { ok: true, config, unknownNames: [...unknownNames] };
 }
 
 // Write a (sanitized) config into state and the DOM. May throw part-way; callers restore.
@@ -6268,7 +6307,7 @@ window.importConfigJSON = function (event) {
         const savedPending = pendingOverrides;
         const savedDays = pendingDays;
         let applied = false;
-        let unknownOff = [];
+        let unknownNames = [];
         try {
             const checked = sanitizeConfig(JSON.parse(e.target.result));
             if (!checked.ok) {
@@ -6277,7 +6316,7 @@ window.importConfigJSON = function (event) {
                 return;
             }
             const config = checked.config;
-            unknownOff = checked.unknownOff;
+            unknownNames = checked.unknownNames;
 
             try {
                 applyConfig(config);
@@ -6311,11 +6350,11 @@ window.importConfigJSON = function (event) {
         }
         if (applied && window.initialized) await generateSchedule(); // Re-calculate
         // Last, so the run's own toasts do not replace it, and with what they warned about
-        if (applied && unknownOff.length)
+        if (applied && unknownNames.length)
             showToast(
                 [
-                    translations[currentLang].importOffUnknown.replace('{names}', () =>
-                        unknownOff.join(', ')
+                    translations[currentLang].importUnknownNames.replace('{names}', () =>
+                        unknownNames.join(', ')
                     ),
                     ...runWarnings,
                 ].join('\n'),

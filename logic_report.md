@@ -370,7 +370,7 @@ Here is a detailed breakdown of the functions in `app.js`:
     *   **List View (`renderTableView`)**: When `isRoleBased` is ON, the role label (e.g. `R1`, `R2`) is extracted via `getSlotRole` and rendered below the duty column headers (e.g., `DUTY 1` with subtitle `R1`). Row cells display only the doctor's name. When OFF, headers show standard Duty titles and cells remain unchanged.
     *   **Calendar View (`renderCalendarView`)**: Strips role suffixes from all dynamic doctor name chips.
     *   **Person-Centric View (`renderPersonCentricView`)**: Renders a dynamic, color-coded role badge (e.g. `[R1]`) next to doctor names in the left-hand sticky column using `getRoleBadgeColorClass`. Cells display slot numbers without any role decorations.
-    *   **Excel/Clipboard Exports**: Headers are dynamically appended with their respective roles (e.g. `Duty 1 (R1)`) when Role-Based mode is ON, keeping the data rows clean with just doctor names.
+    *   **Excel/Clipboard Exports**: Headers are dynamically appended with their respective roles (e.g. `Duty 1 (R1)`) when Role-Based mode is ON, keeping the data rows clean with just doctor names. A short slot reads `⚠️ ขาดคน`; a blank cell needs nobody (a night left open as allowed, or a day without duty).
 
 #### `getCellDropdownOptionsHtml(day, slotIndex, currentDoc, config)`
 *   **Inputs**:
@@ -390,7 +390,7 @@ Here is a detailed breakdown of the functions in `app.js`:
     *   `slotIndex`: The slot index.
     *   `doctorIndex`: The index of the selected doctor in the global `doctors` array.
         *   `-1` maps to `SHORTAGE_MARKER` (`ขาดคน`).
-        *   `-2` maps to empty (`-`).
+        *   `-2` maps to empty (`-`). In shift mode an emptied slot is `SHORTAGE_MARKER` instead, unless enough of the night is still filled (`markShort`, section 4 of the override pipeline).
 *   **Responsibility**: Registers manual changes. It first validates the edit (`validateManualAssignment`; rejected edits change nothing and show a toast), then updates `manualOverrides`, updates the clicked cell in the DOM immediately, and automatically recalculates/renders the Individual Duty Summary table and Stats Dashboard.
 
 #### `resetSlotToAuto(day, slotIndex)`
@@ -443,7 +443,7 @@ Here is a detailed breakdown of the functions in `app.js`:
 
 #### `importConfigJSON(event)`
 *   **Responsibility**: Processes an imported JSON file.
-*   **Validation**: Verifies that the JSON contains valid arrays for `doctors`, `offData`, and `extraSlotsData` to prevent crashes. Names in `offData` are cleaned the same way as the doctor list; a name that is not in the list is dropped and shown in a warning after the run. A `shifts` value other than `M`, `A`, `N`, `AN`, `MN` or `MA` rejects the file. `realDays` is checked strictly: each key one of the 6 days before the file's period as `YYYY-MM-DD`, each value `null` or a list of duties with a name, a `type` of `night` or `duty` and a true/false `holiday`, a doctor at most once per type; anything else rejects the file. A day left out counts as `null`.
+*   **Validation**: Verifies that the JSON contains valid arrays for `doctors`, `offData`, and `extraSlotsData` to prevent crashes. Names in `offData`, `inputSeniorDocs` and `inputSpecialDocs` are cleaned the same way as the doctor list; a name that is not in the list is dropped and shown in a warning after the run. `inputConflicts` and `inputDoctorRoles` are taken as they are. A `shifts` value other than `M`, `A`, `N`, `AN`, `MN` or `MA` rejects the file. `realDays` is checked strictly: each key one of the 6 days before the file's period as `YYYY-MM-DD`, each value `null` or a list of duties with a name, a `type` of `night` or `duty` and a true/false `holiday`, a doctor at most once per type; anything else rejects the file. A day left out counts as `null`.
 *   **Versioning**: Exports carry `configVersion: 2`. A file without it (version 1) stored Off Duty Period 1-based; the importer subtracts one (floor 0) so the 0-based UI shows the same real gap. A file without `inputMinNightShifts` sets the floor to 0 so older configs keep their legacy behaviour. The fork's night cap and shift rules are off in a file that does not name them.
 *   **Overrides**: Imported `manualOverrides` are held in `pendingOverrides`, and `realDays` in `pendingDays`, and adopted only when the next solver run commits; the overrides are then re-validated (see the override pipeline below).
 *   **Syncing**: Restores variables, fills in input fields and checkboxes, triggers layout redrawing, and runs the solver.
@@ -475,6 +475,8 @@ Overrides belong to a period (`overridesPeriod`, e.g. `10-2026`). They change on
 - Regenerate requests made while a run is in progress are coalesced: `generateSchedule()` sets `regenPending` and returns the running promise, and the loop re-runs once with the latest inputs.
 
 ### 4. Override Validation & Re-validation
+
+In shift mode a slot an edit leaves empty is short (`markShort(config, edits)`), so it is counted and shown like any other shortage. A night keeps the empty slot open while at least `nightSlots - nightOptional` of its slots are filled. The menus offer `- ว่าง` only where it can stay. The same goes for overrides that are applied again after a run, an import or an undo.
 
 Every way of editing a slot (cell dropdown, drag/drop, person view, mobile sheet, reset-to-auto) goes through `validateEdits(config, edits)` **before anything changes**. It checks the displayed schedule with the edits overlaid and returns the first failing rule:
 

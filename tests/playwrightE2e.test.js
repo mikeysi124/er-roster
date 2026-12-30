@@ -212,7 +212,7 @@ async function waitFor(page, fn, timeout = 10000) {
             assert.ok(!covers, 'a short toast takes the mouse');
         });
 
-        await test('phone settings drawer opens and closes with Escape', async () => {
+        await test('phone settings drawer closes with Escape and after an import', async () => {
             await page.setViewportSize({ width: 390, height: 844 });
             await page.waitForTimeout(200);
             assert.ok(await page.locator('#btnSettings').isVisible(), 'settings button hidden');
@@ -220,6 +220,18 @@ async function waitFor(page, fn, timeout = 10000) {
             await waitFor(page, () => page.locator('#settingsPanel').isVisible());
             await page.keyboard.press('Escape');
             await waitFor(page, async () => !(await page.locator('#settingsPanel').isVisible()));
+
+            // The drawer lies over the toasts, so importing from it has to get it out of the way
+            await page.click('#btnSettings');
+            await page.setInputFiles('#importConfigFile', {
+                name: 'config.json',
+                mimeType: 'application/json',
+                buffer: Buffer.from('{"inputs":{"inputConflicts":"A:ZZ"}}'),
+            });
+            await waitFor(page, async () =>
+                (await page.locator('#toastMsg').innerText()).includes('A:ZZ')
+            );
+            assert.ok(!(await page.locator('#settingsPanel').isVisible()), 'drawer over the toast');
             await page.setViewportSize({ width: 1440, height: 1000 });
         });
 

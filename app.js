@@ -94,6 +94,19 @@ const parseKVNum = (str) => {
     });
     return map;
 };
+// The names in each entry of the forbidden pairs: "A:B", as the app writes them, or typed as
+// "A conflicts with B", "A-B" or "A B"
+const parsePairs = (str) =>
+    (str || '')
+        .split(/[\n,]+/)
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .map((entry) => {
+            const sep = [':', ' conflicts with ', ' conflicts ', '-'].find((s) =>
+                entry.includes(s)
+            );
+            return entry.split(sep || /\s+/).map((n) => n.trim());
+        });
 const expandSlots = (roleSlots) =>
     Object.entries(roleSlots).flatMap(([role, count]) => {
         const n = Math.floor(Number(count));
@@ -1705,24 +1718,9 @@ function parseUIConfig() {
     }
     const hasQuotas = Object.keys(quota).length > 0;
 
-    const conflicts = [];
-    const conflictsText = document.getElementById('inputConflicts').value || '';
-    conflictsText.split(/[\n,]+/).forEach((part) => {
-        part = part.trim();
-        if (!part) return;
-        let pair = [];
-        if (part.includes(' conflicts with ')) pair = part.split(' conflicts with ');
-        else if (part.includes(' conflicts ')) pair = part.split(' conflicts ');
-        else if (part.includes(':')) pair = part.split(':');
-        else if (part.includes('-')) pair = part.split('-');
-        else pair = part.split(/\s+/);
-
-        if (pair.length >= 2) {
-            const doc1 = pair[0].trim();
-            const doc2 = pair[1].trim();
-            if (doc1 && doc2) conflicts.push([doc1, doc2]);
-        }
-    });
+    const conflicts = parsePairs(document.getElementById('inputConflicts').value).filter(
+        ([doc1, doc2]) => doc1 && doc2
+    );
 
     const getRoleSlotsForDay = (day) => {
         let key = day;
@@ -6084,6 +6082,22 @@ function sanitizeConfig(raw) {
             .join(', ');
     for (const id of ['inputSeniorDocs', 'inputSpecialDocs'])
         if (config.inputs?.[id]) config.inputs[id] = knownNames(config.inputs[id]);
+    // The solver takes the first two names of an entry, in any case, and passes over one whose names
+    // are not in the roster: the user is told of every entry it does not use whole
+    const badPairs = [];
+    const pairs = String(raw.inputs?.inputConflicts ?? ''); // a list of them reads as text too
+    if (pairs) {
+        const listed = (n) => roster.some((d) => d.toLowerCase() === n.toLowerCase());
+        config.inputs.inputConflicts = parsePairs(pairs)
+            .map((names) => names.map((n) => sanitizeName(n)))
+            .filter((names) => {
+                const used = names.length >= 2 && names.slice(0, 2).every(listed);
+                if (!used || names.slice(2).some(Boolean)) badPairs.push(names.join(':'));
+                return used;
+            })
+            .map((names) => names.slice(0, 2).join(':'))
+            .join(', ');
+    }
     if (raw.offData != null) {
         // Taken for a whole day off, or left out, it would change the roster without a word
         const odd = raw.offData.find((r) => r?.shifts && !OFF_SHIFTS.includes(r.shifts));
@@ -6163,9 +6177,9 @@ function sanitizeConfig(raw) {
             });
         }
     }
-    // ponytail: the free-text inputs (inputDoctorRoles, inputConflicts) are not rewritten on a
-    // rename; a name containing ':' is unparseable in their "A:R1" format anyway.
-    return { ok: true, config, unknownNames: [...unknownNames] };
+    // ponytail: the free-text input inputDoctorRoles is not rewritten on a rename; a name
+    // containing ':' is unparseable in its "A:R1" format anyway.
+    return { ok: true, config, unknownNames: [...unknownNames], badPairs };
 }
 
 // Write a (sanitized) config into state and the DOM. May throw part-way; callers restore.
@@ -6345,6 +6359,8 @@ function applyConfig(config) {
 window.importConfigJSON = function (event) {
     const file = event.target.files[0];
     if (!file) return;
+    // On a phone the settings lie over the toasts that say how the import went
+    document.getElementById('settingsPanel')?.hidePopover?.();
 
     const reader = new FileReader();
     reader.onload = async function (e) {
@@ -6352,7 +6368,7 @@ window.importConfigJSON = function (event) {
         const savedPending = pendingOverrides;
         const savedDays = pendingDays;
         let applied = false;
-        let unknownNames = [];
+        let leftOut = [];
         try {
             const checked = sanitizeConfig(JSON.parse(e.target.result));
             if (!checked.ok) {
@@ -6361,7 +6377,10 @@ window.importConfigJSON = function (event) {
                 return;
             }
             const config = checked.config;
-            unknownNames = checked.unknownNames;
+            leftOut = [
+                ['importUnknownNames', checked.unknownNames],
+                ['importBadPairs', checked.badPairs],
+            ].filter(([, names]) => names.length);
 
             try {
                 applyConfig(config);
@@ -6395,11 +6414,11 @@ window.importConfigJSON = function (event) {
         }
         if (applied && window.initialized) await generateSchedule(); // Re-calculate
         // Last, so the run's own toasts do not replace it, and with what they warned about
-        if (applied && unknownNames.length)
+        if (applied && leftOut.length)
             showToast(
                 [
-                    translations[currentLang].importUnknownNames.replace('{names}', () =>
-                        unknownNames.join(', ')
+                    ...leftOut.map(([key, names]) =>
+                        translations[currentLang][key].replace('{names}', () => names.join(', '))
                     ),
                     ...runWarnings,
                 ].join('\n'),

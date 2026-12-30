@@ -166,7 +166,8 @@ their quota and how many duties are missing, hidden when nobody is.
 - A run's toast repeats the problems the run has raised, one a line. `#toast` is as wide as its
   text up to 45rem or the screen less 1rem a side; past 70vh `#toastContent` scrolls. Clicks go
   through it to what is underneath, except while it has to scroll; a button already pressed
-  keeps its click even then.
+  keeps its click even then. The phone's settings drawer lies over it, so an import closes the
+  drawer.
 
 ## Print
 

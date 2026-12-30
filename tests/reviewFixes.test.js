@@ -111,6 +111,58 @@ const runRoster = (cfg, breakApp) =>
         assert.match(warned()[0].msg, /ZZ, YY/);
     });
 
+    await test('a forbidden pair in a file is either kept apart or named', async () => {
+        const load = async (inputConflicts, doctors = [' A  B ', 'C', 'D', 'E']) => {
+            reset(w);
+            await importJSON(w, shiftConfig({ doctors, inputs: { inputConflicts } }));
+            return {
+                pairs: w.document.getElementById('inputConflicts').value,
+                shown: snap(w, 'readConflictRows()')
+                    .map((r) => r.join(':'))
+                    .join(', '),
+                left: w.toasts.filter((t) => t.isError && t.msg.includes('two listed')),
+            };
+        };
+        const apart = (...pair) => !rows(w).some((day) => pair.every((n) => day.includes(n)));
+        await load('');
+        assert.ok(!apart('A B', 'C') && !apart('D', 'E'), 'sanity: these share days when free to');
+
+        // Cleaned like the doctor list, and read the same by the solver and the rows on the page
+        for (const text of [
+            ' A  B :C, D:E',
+            'A B conflicts with C\nD-E',
+            'A/B:C:, D E',
+            ['A B:C', 'D:E'],
+        ]) {
+            const { pairs, shown, left } = await load(text);
+            assert.strictEqual(pairs, 'A B:C, D:E', text);
+            assert.strictEqual(shown, pairs, text);
+            assert.ok(apart('A B', 'C') && apart('D', 'E'), text);
+            assert.deepStrictEqual(left, [], text);
+        }
+        // What the app writes comes back as it was; the solver takes a name in any case
+        for (const text of ['D:C, C:D, E:E', 'd:E'])
+            assert.strictEqual((await load(text)).pairs, text);
+        const odd = await load('A conflicts B:C', ['A conflicts B', 'C', 'A', 'B C', 'D']);
+        assert.strictEqual(odd.pairs, 'A conflicts B:C', 'the colon the app writes comes first');
+        assert.ok(apart('A conflicts B', 'C'));
+
+        // The solver takes the first two of a longer entry: they stay apart, and it is named
+        const { pairs, left } = await load('A B:ZZ, C, C:D:E, A B:E, E:, C::E');
+        assert.strictEqual(pairs, 'C:D, A B:E');
+        assert.ok(apart('C', 'D') && apart('A B', 'E'));
+        assert.strictEqual(left.length, 1, JSON.stringify(w.toasts));
+        assert.match(left[0].msg, /: A B:ZZ, C, C:D:E, E:, C::E$/m);
+        for (const [text, named] of [
+            [[['D', 'E']], 'D, E'],
+            [{ 'A B': 'C' }, 'object'],
+        ]) {
+            const lost = await load(text);
+            assert.strictEqual(lost.pairs, '');
+            assert.ok(lost.left[0]?.msg.includes(named), JSON.stringify(w.toasts));
+        }
+    });
+
     // Night-only month, one doctor a night, then the next month in the same tab
     const twoMonths = async (gapJan, gapFeb) => {
         reset(w, ['A', 'B', 'C', 'D', 'E', 'F']);
@@ -241,6 +293,15 @@ const runRoster = (cfg, breakApp) =>
                 shiftConfig({ inputs: { inputConflicts: 'A-G' } }),
                 1,
                 'ไม่อยู่ในรายชื่อ',
+            ],
+            pairOfOne: [shiftConfig({ inputs: { inputConflicts: 'A, B' } }), 1, 'ไม่ใช่ 2 คน'],
+            spacedConflict: [
+                shiftConfig({
+                    doctors: ['A  A', 'B', 'C', 'D', 'E', 'F'],
+                    inputs: { inputConflicts: 'A  A:B' },
+                }),
+                0,
+                'SELF-CHECK OK',
             ],
             droppedOverride: [
                 shiftConfig({

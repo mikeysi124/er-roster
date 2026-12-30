@@ -78,16 +78,11 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
                     });
             });
     });
-    // A misspelt name in these two silently switches the rule off
+    // An entry the app cannot use in these two switches the rule off
     const inputs = cfg.inputs || {};
-    String(inputs.inputConflicts ?? '')
-        .split(/[\n,]+/)
-        .forEach((p) => {
-            const sep = [' conflicts with ', ' conflicts ', ':', '-'].find((x) => p.includes(x));
-            p.trim()
-                .split(sep || /\s+/)
-                .forEach((n) => known(n.trim(), 'คู่ห้ามอยู่ด้วยกัน'));
-        });
+    w.eval('sanitizeConfig')(cfg).badPairs.forEach((p) =>
+        bad.push(`คู่ห้ามอยู่ด้วยกันมีชื่อที่ไม่อยู่ในรายชื่อหรือไม่ใช่ 2 คน ${p}`)
+    );
     if (rc.useSpecialRule)
         String(inputs.inputSpecialDocs ?? '')
             .split(',')

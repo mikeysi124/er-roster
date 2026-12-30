@@ -258,6 +258,8 @@ const translations = {
         exportNotOnScreen:
             'ไฟล์นี้เก็บค่าที่กรอกอยู่ ไม่ใช่ตารางบนจอ ซึ่งมาจากค่าก่อนหน้า ถ้าจะเก็บตารางบนจอ ใช้ปุ่มโหลด .xlsx',
         importUnknownNames: 'ตัดชื่อที่ไม่อยู่ในรายชื่อแพทย์ออก: {names}',
+        importBadPairs:
+            'คู่ที่ห้ามอยู่เวรร่วมกันบางส่วนไม่ถูกใช้ ต้องเป็นแพทย์ในรายชื่อคู่ละ 2 คน: {names}',
         yearInvalid: 'กรุณาระบุปีให้ถูกต้อง (4 หลัก เช่น 2026 หรือ 2569)',
         monthInvalid: 'กรุณาระบุเดือนให้ถูกต้อง (1-12)',
         overridesCleared: 'ล้างการแก้ไขเวรด้วยมือแล้ว เพราะเปลี่ยนช่วงเวลา',
@@ -548,6 +550,8 @@ const translations = {
         exportNotOnScreen:
             'This file holds the settings now filled in, not the roster on screen, which came from earlier ones. To keep that roster, use Export .xlsx.',
         importUnknownNames: 'Left out, not in the doctor list: {names}',
+        importBadPairs:
+            'Part of the conflict pairs is not used, each must be two listed doctors: {names}',
         yearInvalid: 'Enter a valid year (4 digits, e.g. 2026 or 2569).',
         monthInvalid: 'Enter a valid month (1-12).',
         overridesCleared: 'Manual edits were cleared because the period changed.',

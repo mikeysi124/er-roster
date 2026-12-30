@@ -110,8 +110,18 @@ const snap = (w, expr) => JSON.parse(w.eval(`JSON.stringify(${expr})`));
 
 async function importJSON(w, objOrText) {
     const text = typeof objOrText === 'string' ? objOrText : JSON.stringify(objOrText);
-    w.importConfigJSON({ target: { files: [new w.File([text], 'config.json')] } });
-    await sleep(100); // FileReader is async
+    const Reader = w.FileReader;
+    // Until the file is read, however long that takes on a busy machine: the import starts its run then
+    await new Promise((read) => {
+        w.FileReader = class extends Reader {
+            constructor() {
+                super();
+                this.addEventListener('loadend', read);
+            }
+        };
+        w.importConfigJSON({ target: { files: [new w.File([text], 'config.json')] } });
+    });
+    w.FileReader = Reader;
     await settle(w);
 }
 

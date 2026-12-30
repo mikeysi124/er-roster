@@ -163,8 +163,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (btnCalendarView) btnCalendarView.classList.add('hidden');
                 if (offNote) offNote.classList.remove('hidden');
                 if (viewMode === 'calendar') window.setViewMode('table');
-                // A run in progress reads this flag: stop it, dates or no dates
-                if (isCalculating) generateSchedule();
                 window.handleCustomDateRangeChange();
             } else {
                 customContainer.classList.add('hidden');
@@ -320,7 +318,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if (nightCapInput) {
         nightCapInput.addEventListener('change', () => generateSchedule());
     }
-    for (const id of ['inputNightOptional', 'chkAllowHolidayPairs'])
+    for (const id of [
+        'inputNightOptional',
+        'chkAllowHolidayPairs',
+        'inputMinNightShifts',
+        'chkAllowExtraNightDoctor',
+    ])
         document.getElementById(id)?.addEventListener('change', () => generateSchedule());
 
     const defaultSlotsInput = document.getElementById('inputDefaultSlots');
@@ -341,7 +344,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!e.target.checked)
             for (const day in dutiesByDay(globalResult)) delete globalResult.config.realDays[day];
         renderCarryNote();
-        if (isCalculating) generateSchedule(); // that run read the box as it was
     });
     const specialHolsInput = document.getElementById('inputSpecialHols');
     if (specialHolsInput) {
@@ -3328,8 +3330,13 @@ async function runScheduleOnce() {
             config,
             sample,
         };
-        // Inputs changed during a pause: this run is stale, the rerun starts from scratch
+        // Inputs changed during a pause: this run is stale, the rerun starts from scratch.
+        // So is one whose roster on screen was edited or ticked: that asks for no run by itself
+        const roster = () =>
+            JSON.stringify([tickedDays(), isWhole(globalResult) && dutiesByDay(globalResult)]);
+        const rosterRead = roster();
         const stale = () => {
+            if (roster() !== rosterRead) regenPending = true;
             if (regenPending && btn) {
                 btn.disabled = false;
                 btn.innerHTML = originalHtml;
@@ -5765,6 +5772,8 @@ window.exportCalendar = function (target) {
 
 window.handleCustomDateRangeChange = function () {
     if (!isCustomDateRange) return;
+    // The run in progress read the dates before these: the next one checks them and says what is wrong
+    if (isCalculating) return window.generateSchedule();
     const startStr = document.getElementById('inputStartDate').value;
     const endStr = document.getElementById('inputEndDate').value;
     if (startStr && endStr) {

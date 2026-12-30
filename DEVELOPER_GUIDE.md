@@ -126,7 +126,7 @@ Web/
 `index.html` loads, all `defer`: `structuredInputs.js`, `translations.js`, `calendarExport.js`, `app.js`. Scripts share globals, so `app.js` may use everything from the earlier ones (`esc` and `sanitizeName` are in `translations.js`; `jsArg` is in `structuredInputs.js`, resolved at call time).
 
 ### Regenerate queue
-`window.generateSchedule()` runs `runScheduleOnce()` in a loop. A call made while a run is in progress sets `regenPending` and returns the running promise; the loop re-runs once with the latest inputs. Do not start a second solver run yourself. A box that normally starts no run of its own (a custom range without dates, the open roster tick) still calls it when `isCalculating`, because the run in progress read the old value.
+`window.generateSchedule()` runs `runScheduleOnce()` in a loop. A call made while a run is in progress sets `regenPending` and returns the running promise; the loop re-runs once with the latest inputs. Do not start a second solver run yourself. A custom range whose dates are missing or wrong starts no run of its own, but during a run it still calls it, because the run in progress read the old dates. A manual edit or the open roster tick calls nothing: at every pause the run compares the roster on screen with the one it read, and starts over if they differ.
 
 ### Undo and overrides
 `manualOverrides` is `{day: {slot: name}}`. `pushToUndoStack()` snapshots it (max 20); `undoLastAction()` pops, prunes removed doctors, and `applyManualOverrides()` rebuilds every row from `globalResult.originalSchedule` plus the overrides, so a removed override reverts to the solver's pick. Reset-all (`clearManualOverrides`) does the same locally, with no solver run. Removing a doctor is not undoable.

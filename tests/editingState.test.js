@@ -349,5 +349,110 @@ const reset = (w, docs) => {
         assert.strictEqual(await february(false), null, 'unticked mid-run, January is counted');
     });
 
+    // Starts a run and calls `act` at its first pause after the solver has begun, however fast the CPU
+    const midSolve = async (act) => {
+        w.eval('window.__cand = generateSingleScheduleCandidate');
+        const begun = new Promise((r) => (w.__begun = r));
+        w.eval(
+            'generateSingleScheduleCandidate = (...a) => (window.__begun(), window.__cand(...a))'
+        );
+        try {
+            const run = w.generateSchedule();
+            await begun;
+            assert.strictEqual(w.eval('isCalculating'), true);
+            act();
+            await run;
+        } finally {
+            w.eval('generateSingleScheduleCandidate = window.__cand');
+        }
+    };
+
+    await test('every setting a run reads asks for a new run when it changes', async () => {
+        reset(w);
+        await w.generateSchedule();
+        const read = new Set(['inputMonth', 'inputYear', 'inputStartDate', 'inputEndDate']);
+        const find = d.getElementById;
+        d.getElementById = (id) => (read.add(id), find.call(d, id));
+        for (const mode of ['chkShiftBased', 'chkRoleBased', 'chkUseSpecialRule']) {
+            setInput(w, mode, true);
+            w.eval('parseUIConfig()');
+            setInput(w, mode, false);
+        }
+        delete d.getElementById;
+        // The senior chips start the run themselves; the run compares what the open roster tick gives it
+        read.delete('inputSeniorDocs');
+        read.delete('chkContinueRoster');
+        const silent = [];
+        w.eval('isCustomDateRange = true; isCalculating = true');
+        for (const id of read) {
+            const el = d.getElementById(id);
+            if (!el?.matches('input, select')) continue;
+            const change = () => {
+                if (el.type === 'checkbox') el.checked = !el.checked;
+                el.dispatchEvent(new w.Event('change'));
+            };
+            w.eval('regenPending = false');
+            change();
+            if (!w.eval('regenPending')) silent.push(id);
+            if (el.type === 'checkbox') change();
+        }
+        w.eval('isCustomDateRange = isCalculating = regenPending = false');
+        assert.ok(read.has('inputMinNightShifts') && read.size > 25, [...read].join());
+        assert.deepStrictEqual(silent, []);
+    });
+
+    await test('a date cleared or made wrong mid-run stops that run and says so once', async () => {
+        const wrong = {
+            '': 'Please select start and end dates',
+            '2026-02-20': 'Start date must be before end date',
+            '2026-12-31': 'Range exceeds 90 days, please check',
+        };
+        for (const [end, message] of Object.entries(wrong)) {
+            reset(w);
+            await w.generateSchedule();
+            const before = names();
+            setInput(w, 'chkCustomDateRange', true);
+            w.eval('isCustomDateRange = true');
+            setInput(w, 'inputStartDate', '2026-03-01');
+            setInput(w, 'inputEndDate', '2026-03-05');
+            await midSolve(() => {
+                w.toasts.length = 0;
+                setInput(w, 'inputEndDate', end);
+                d.getElementById('inputEndDate').dispatchEvent(new w.Event('change'));
+            });
+            assert.strictEqual(names(), before, `the run went on to 5 March: ${message}`);
+            assert.deepStrictEqual(snap(w, 'toasts'), [{ msg: message, isError: true }]);
+            assert.strictEqual(d.getElementById('btnCalculate').disabled, false);
+        }
+    });
+
+    await test('an edit to the roster before, made mid-run, is what the next month counts', async () => {
+        const first = () => w.eval('globalResult.schedule[30].selectedDocs[0].name');
+        const edit = () => w.updateDoctorAssignment(31, 0, validIdx(w, 31, 0, -1));
+        const february = async (act, ticked) => {
+            if (ticked) tick('chkContinueRoster', true);
+            setInput(w, 'inputMonth', '2');
+            let left;
+            await midSolve(() => {
+                const before = first();
+                act();
+                left = first();
+                assert.notStrictEqual(left, before, 'the edit did not apply');
+            });
+            const { realDays, offered } = snap(w, 'globalResult.config');
+            assert.strictEqual(w.eval('globalResult.month'), 2);
+            assert.strictEqual((ticked ? realDays : offered)['2026-01-31'][0].name, left);
+        };
+        for (const ticked of [true, false]) {
+            reset(w);
+            await w.generateSchedule();
+            await february(edit, ticked);
+        }
+        reset(w);
+        await w.generateSchedule();
+        edit();
+        await february(() => w.undoLastAction(), true);
+    });
+
     done();
 })();

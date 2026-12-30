@@ -267,5 +267,87 @@ const reset = (w, docs) => {
         assert.strictEqual(w.document.getElementById('btnCalculate').disabled, false);
     });
 
+    // Tick a box the way a user does, while a run is in progress
+    const tick = (id, on) => {
+        setInput(w, id, on);
+        w.document.getElementById(id).dispatchEvent(new w.Event('change'));
+    };
+
+    await test('ticking the custom range mid-run, with no dates yet, stops that run', async () => {
+        reset(w);
+        setInput(w, 'inputStartDate', '');
+        setInput(w, 'inputEndDate', '');
+        await w.generateSchedule();
+        const before = names();
+        w.eval(`offData = [{ id: 1, date: '1-31', names: 'A' }]`);
+        try {
+            const run = w.generateSchedule();
+            await new Promise((r) => w.setTimeout(r, 0));
+            w.toasts.length = 0;
+            tick('chkCustomDateRange', true);
+            await run;
+            // The run read the days off as days of a month: none of them held in a custom range
+            assert.strictEqual(names(), before, 'the run went on without the days off');
+            assert.deepStrictEqual(
+                w.toasts.map((t) => t.msg),
+                ['Please select start and end dates']
+            );
+            assert.strictEqual(w.document.getElementById('btnCalculate').disabled, false);
+        } finally {
+            tick('chkCustomDateRange', false);
+            await settle(w);
+        }
+        assert.ok(!names().includes('A'), 'A works on a day off once the range is unticked');
+    });
+
+    await test('ticking the custom range while nothing runs starts one run at most', async () => {
+        reset(w);
+        setInput(w, 'inputStartDate', '');
+        setInput(w, 'inputEndDate', '');
+        await w.generateSchedule();
+        w.toasts.length = 0;
+        tick('chkCustomDateRange', true);
+        assert.strictEqual(w.eval('isCalculating'), false, 'no dates, nothing to run');
+        assert.deepStrictEqual(snap(w, 'toasts'), []);
+        tick('chkCustomDateRange', false);
+        await settle(w);
+        setInput(w, 'inputStartDate', '2026-03-01');
+        setInput(w, 'inputEndDate', '2026-03-05');
+        tick('chkCustomDateRange', true);
+        assert.strictEqual(w.eval('isCalculating && !regenPending'), true);
+        await settle(w);
+        assert.strictEqual(w.eval('globalResult.schedule.length'), 5);
+    });
+
+    await test('ticking or unticking the open roster as real mid-run counts in that run', async () => {
+        const lastOfJanuary = async () => {
+            reset(w, ['A', 'B']);
+            setInput(w, 'inputDefaultSlots', '1');
+            await w.generateSchedule();
+            return w.eval('globalResult.schedule[30].selectedDocs[0].name');
+        };
+        const february = async (on) => {
+            setInput(w, 'inputMonth', '2');
+            const run = w.generateSchedule();
+            await new Promise((r) => w.setTimeout(r, 0));
+            tick('chkContinueRoster', on);
+            await run;
+            assert.strictEqual(w.eval('globalResult.month'), 2);
+            return snap(w, 'globalResult.config.carryOver');
+        };
+
+        const last = await lastOfJanuary();
+        assert.ok(await february(true), 'ticked mid-run, January is not counted');
+        assert.notStrictEqual(
+            w.eval('globalResult.schedule[0].selectedDocs[0].name'),
+            last,
+            `${last} works 31 January and 1 February`
+        );
+
+        await lastOfJanuary();
+        tick('chkContinueRoster', true);
+        assert.strictEqual(await february(false), null, 'unticked mid-run, January is counted');
+    });
+
     done();
 })();

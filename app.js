@@ -163,6 +163,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (btnCalendarView) btnCalendarView.classList.add('hidden');
                 if (offNote) offNote.classList.remove('hidden');
                 if (viewMode === 'calendar') window.setViewMode('table');
+                // A run in progress reads this flag: stop it, dates or no dates
+                if (isCalculating) generateSchedule();
                 window.handleCustomDateRangeChange();
             } else {
                 customContainer.classList.add('hidden');
@@ -339,6 +341,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!e.target.checked)
             for (const day in dutiesByDay(globalResult)) delete globalResult.config.realDays[day];
         renderCarryNote();
+        if (isCalculating) generateSchedule(); // that run read the box as it was
     });
     const specialHolsInput = document.getElementById('inputSpecialHols');
     if (specialHolsInput) {

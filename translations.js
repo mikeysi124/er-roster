@@ -252,6 +252,8 @@ const translations = {
         calendarAppleHint: 'ดาวน์โหลดไฟล์ .ics แล้ว — เปิดไฟล์เพื่อเพิ่มลง Apple Calendar',
         calendarGoogleHint:
             'ดาวน์โหลดไฟล์ .ics แล้ว — นำเข้าไฟล์ในหน้า Google Calendar ที่เปิดขึ้น',
+        olderRoster: 'เป็นตารางบนจอที่มาจากค่าก่อนหน้า ไม่ใช่ค่าที่กรอกอยู่',
+        pressedBefore: 'กดส่งออกหรือคัดลอกไว้ก่อนแก้ครั้งล่าสุด จึงได้ตารางหลังแก้',
         importInvalid: 'ไฟล์ตั้งค่าไม่ถูกต้อง ไม่มีการเปลี่ยนแปลงข้อมูล',
         exportNotOnScreen:
             'ไฟล์นี้เก็บค่าที่กรอกอยู่ ไม่ใช่ตารางบนจอ ซึ่งมาจากค่าก่อนหน้า ถ้าจะเก็บตารางบนจอ ใช้ปุ่มโหลด .xlsx',
@@ -538,6 +540,10 @@ const translations = {
         calendarAppleHint: '.ics downloaded — open it to add to Apple Calendar',
         calendarGoogleHint:
             '.ics downloaded — import it on the Google Calendar page that just opened',
+        olderRoster:
+            'It is the roster on screen, from earlier settings, not the ones now filled in.',
+        pressedBefore:
+            'You pressed export or copy before your last change, so this is the roster after it.',
         importInvalid: 'Invalid config file. Nothing was changed.',
         exportNotOnScreen:
             'This file holds the settings now filled in, not the roster on screen, which came from earlier ones. To keep that roster, use Export .xlsx.',

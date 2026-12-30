@@ -1089,12 +1089,12 @@
                                 class="bg-white dark:bg-sheet-dark text-ink-2 dark:text-slate-300 border border-rule dark:border-rule-dark px-2.5 py-2 rounded-md text-[11px] font-medium">
                                 <option value="all">ทุกคน</option>
                             </select>
-                            <button id="btnCalendarApple" onclick="exportCalendar('apple')"
+                            <button id="btnCalendarApple" onclick="exportCalendar('apple', document.getElementById('selectCalendarScope').value)"
                                 class="flex items-center justify-center gap-1.5 bg-ink text-white hover:bg-ink/90 px-3 py-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap">
                                 <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i> <span
                                     data-i18n="calendarAppleBtn">Apple Calendar</span>
                             </button>
-                            <button id="btnCalendarGoogle" onclick="exportCalendar('google')"
+                            <button id="btnCalendarGoogle" onclick="exportCalendar('google', document.getElementById('selectCalendarScope').value)"
                                 class="flex items-center justify-center gap-1.5 bg-blue-600 text-white hover:bg-blue-700 px-3 py-2 rounded-md text-[11px] font-medium transition-colors whitespace-nowrap">
                                 <i data-lucide="calendar-plus" class="w-3.5 h-3.5"></i> <span
                                     data-i18n="calendarGoogleBtn">Google Calendar</span>

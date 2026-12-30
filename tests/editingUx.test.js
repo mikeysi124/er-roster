@@ -201,6 +201,11 @@ const { loadApp, reset, settle, setInput, snap, validIdx, runner } = require('./
         );
         assert.ok(!copied.includes('Month 1/2026'), 'still labelled as a month');
 
+        // The library comes from a CDN that a network can block: no file, but not without a word
+        w.toasts.length = 0;
+        w.exportToExcel();
+        assert.deepStrictEqual(errors(), ['Error exporting Excel']);
+
         const sheets = [];
         let file = '';
         w.XLSX = {
@@ -248,15 +253,6 @@ const { loadApp, reset, settle, setInput, snap, validIdx, runner } = require('./
             w.setTimeout = real;
         }
         assert.deepStrictEqual(delays, [3000, 10000, 10000]);
-        const src = require('fs').readFileSync(
-            require('path').join(__dirname, '..', 'app.js'),
-            'utf8'
-        );
-        assert.ok(
-            /showToast\(t\.calendarPopupBlocked, true, 10000\)|calendarPopupBlocked[^;]*10000/.test(
-                src
-            )
-        );
     });
 
     done();

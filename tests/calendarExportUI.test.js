@@ -80,11 +80,11 @@ runTest('markup has scope select and both buttons, wired with data-i18n', () => 
     assert.ok(document.getElementById('selectCalendarScope'));
     assert.strictEqual(
         document.getElementById('btnCalendarApple').getAttribute('onclick'),
-        "exportCalendar('apple')"
+        "exportCalendar('apple', document.getElementById('selectCalendarScope').value)"
     );
     assert.strictEqual(
         document.getElementById('btnCalendarGoogle').getAttribute('onclick'),
-        "exportCalendar('google')"
+        "exportCalendar('google', document.getElementById('selectCalendarScope').value)"
     );
 });
 

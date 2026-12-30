@@ -580,7 +580,7 @@ async function runTests() {
         failed++;
     }
 
-    // 17. AUTO-CALCULATE DOES NOT FIRE WHEN START >= END
+    // 17. AUTO-CALCULATE MAKES NO ROSTER WHEN START >= END
     try {
         resetMocks();
         global.doctors = ['A', 'B', 'C', 'D'];
@@ -589,22 +589,15 @@ async function runTests() {
         mockDOM['inputStartDate'].value = '2026-08-10';
         mockDOM['inputEndDate'].value = '2026-07-01';
 
-        let origGen = window.generateSchedule;
-        let called = false;
-        window.generateSchedule = async () => {
-            called = true;
-        };
-
         await window.handleCustomDateRangeChange();
 
-        assert.strictEqual(called, false);
+        assert.strictEqual(globalResult, null);
         let hasError = toastMessages.some(
             (t) => t.isError && t.msg.includes('Start date must be before end date')
         );
         assert.strictEqual(hasError, true);
 
-        window.generateSchedule = origGen;
-        console.log('✅ TEST 17 PASSED: AUTO-CALCULATE DOES NOT FIRE WHEN START >= END');
+        console.log('✅ TEST 17 PASSED: AUTO-CALCULATE MAKES NO ROSTER WHEN START >= END');
         passed++;
     } catch (e) {
         console.error('❌ TEST 17 FAILED:', e.message);
@@ -800,7 +793,7 @@ async function runTests() {
         failed++;
     }
 
-    // 25. VALIDATION STILL RUNS BEFORE AUTO-CALCULATE
+    // 25. AUTO-CALCULATE MAKES NO ROSTER OVER 90 DAYS
     try {
         resetMocks();
         global.doctors = ['A', 'B', 'C', 'D'];
@@ -809,22 +802,15 @@ async function runTests() {
         mockDOM['inputStartDate'].value = '2026-06-01';
         mockDOM['inputEndDate'].value = '2026-09-01'; // > 90 days
 
-        let origGen = window.generateSchedule;
-        let called = false;
-        window.generateSchedule = async () => {
-            called = true;
-        };
-
         await window.handleCustomDateRangeChange();
 
-        assert.strictEqual(called, false);
+        assert.strictEqual(globalResult, null);
         let hasError = toastMessages.some(
             (t) => t.isError && t.msg.includes('Range exceeds 90 days')
         );
         assert.strictEqual(hasError, true);
 
-        window.generateSchedule = origGen;
-        console.log('✅ TEST 25 PASSED: VALIDATION STILL RUNS BEFORE AUTO-CALCULATE');
+        console.log('✅ TEST 25 PASSED: AUTO-CALCULATE MAKES NO ROSTER OVER 90 DAYS');
         passed++;
     } catch (e) {
         console.error('❌ TEST 25 FAILED:', e.message);

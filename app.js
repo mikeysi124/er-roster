@@ -1024,8 +1024,11 @@ function showToast(msg, isError = false) {
     }
     lucide.createIcons();
 
-    toast.classList.remove('opacity-0', 'translate-y-8', 'scale-95', 'pointer-events-none');
-    toast.classList.add('opacity-100', 'translate-y-0', 'scale-100');
+    toast.classList.remove('opacity-0', 'translate-y-8', 'scale-95');
+    toast.classList.add('opacity-100', 'translate-y-0', 'scale-100', 'pointer-events-none');
+    // It can come up over a button, even one being pressed: it takes the mouse only when it has to scroll
+    if (toastContent.scrollHeight > toastContent.clientHeight)
+        toast.classList.remove('pointer-events-none');
 
     clearTimeout(toastTimer); // an older toast's timeout must not hide this one early
     toastTimer = setTimeout(() => {
@@ -3195,10 +3198,16 @@ function periodKey() {
 }
 // The inputs name another period than the roster on screen: its run goes on or was refused
 const otherPeriod = () => overridesPeriod !== null && overridesPeriod !== periodKey();
+// The last run made no roster, so the one on screen came from earlier settings
+let runRefused = false;
 
 let isCalculating = false;
 let regenPending = false;
 let regenLoop = null;
+// Exports and copies pressed while a run goes on, and leaving a field to press one starts a run. The
+// roster on screen is still the one before it, so they wait for the one it makes.
+const waiting = new Map();
+const settingsNow = () => JSON.stringify(getCurrentConfig());
 // A change made mid-calculation is remembered and re-run with the latest inputs afterwards.
 // The queued caller gets the running loop's promise, so awaiting it waits for the rerun too.
 window.generateSchedule = function () {
@@ -3219,6 +3228,7 @@ async function runScheduleOnce() {
     window.lockWarningShown = false;
     window.floorModeWarningShown = false;
     runWarnings = [];
+    isCalculating = true;
 
     const btn = document.getElementById('btnCalculate');
     let originalHtml = '';
@@ -3302,7 +3312,6 @@ async function runScheduleOnce() {
 
         const sample = isInitialLoad;
         isInitialLoad = false;
-        isCalculating = true;
 
         if (btn) {
             btn.disabled = true;
@@ -3406,6 +3415,10 @@ async function runScheduleOnce() {
             await new Promise((resolve) => setTimeout(resolve, 0));
             if (stale()) return;
         }
+
+        // Something changed after a press that waits: it gets the roster with that change, and is told
+        const settings = settingsNow();
+        const changedSince = [...waiting.values()].some((press) => press.settings !== settings);
 
         // 3. Fail-Safe Verification:
         // Check if the constraints are mathematically impossible (e.g. if the best schedule found consists entirely of shortages)
@@ -3562,6 +3575,11 @@ async function runScheduleOnce() {
             );
         }
         toastDroppedOverrides(droppedOverrides);
+        if (!regenPending) {
+            if (changedSince)
+                runWarnings = [...runWarnings, translations[currentLang].pressedBefore];
+            waiting.forEach((press) => press.write());
+        }
     } catch (error) {
         console.error(error);
         const btn = document.getElementById('btnCalculate');
@@ -3604,6 +3622,8 @@ async function runScheduleOnce() {
         if (!committed && globalResult && globalResult.dates)
             scheduleDates = globalResult.dates.slice();
         isCalculating = false;
+        runRefused = !committed;
+        if (!regenPending) waiting.clear(); // a run that made no roster has said why
     }
 }
 
@@ -5381,16 +5401,29 @@ function formatShortDate(dayIndex, month, year, lang, dates) {
     return `${dd}/${mm}/${y}`;
 }
 
+// The toast of an export or a copy takes the place of the run's, so it repeats what a refused run said,
+// or one that ended while the browser took a copy (`waited`). During a run showToast does that.
+const runSaid = (waited) => (!isCalculating && (runRefused || waited) ? runWarnings : []);
+const toastFailed = (msg, waited) => showToast([msg, ...runSaid(waited)].join('\n'), true);
+
+// What was written is the roster on screen: when it came from earlier settings, the toast says so
+function toastWritten(msg, isError = false, waited = false) {
+    const older = !isCalculating && (runRefused || otherPeriod());
+    const more = [...(older ? [translations[currentLang].olderRoster] : []), ...runSaid(waited)];
+    showToast([msg, ...more].join('\n'), isError || more.length > 0);
+}
+
 function copyToClipboard(text, okMsg) {
     if (!navigator.clipboard) {
-        showToast(translations[currentLang].clipboardUnavailable, true);
+        toastFailed(translations[currentLang].clipboardUnavailable);
         return;
     }
+    const waited = isCalculating;
     navigator.clipboard
         .writeText(text)
-        .then(() => showToast(okMsg))
+        .then(() => toastWritten(okMsg, false, waited))
         .catch(() => {
-            showToast(currentLang === 'th' ? 'เกิดข้อผิดพลาดในการคัดลอก' : 'Copy failed', true);
+            toastFailed(currentLang === 'th' ? 'เกิดข้อผิดพลาดในการคัดลอก' : 'Copy failed', waited);
         });
 }
 
@@ -5527,7 +5560,7 @@ window.copySummary = function () {
 
 // Excel Export File function
 window.exportToExcel = function () {
-    if (!window.XLSX || !globalResult) return;
+    if (!globalResult) return;
     try {
         const headers = [
             translations[currentLang].tableDateCol,
@@ -5673,16 +5706,15 @@ window.exportToExcel = function () {
                 ? `OnCall_${iso(dates[0])}_${iso(dates[dates.length - 1])}.xlsx`
                 : `OnCall_Month_${globalResult.month}_Year_${displayYear}.xlsx`
         );
-        showToast(
+        toastWritten(
             currentLang === 'th'
                 ? 'ดาวน์โหลดไฟล์ Excel สำเร็จ!'
                 : 'Excel file downloaded successfully!'
         );
     } catch (e) {
         console.error(e);
-        showToast(
-            currentLang === 'th' ? 'เกิดข้อผิดพลาดในการสร้างไฟล์ Excel' : 'Error exporting Excel',
-            true
+        toastFailed(
+            currentLang === 'th' ? 'เกิดข้อผิดพลาดในการสร้างไฟล์ Excel' : 'Error exporting Excel'
         );
     }
 };
@@ -5709,16 +5741,18 @@ function renderCalendarScopeOptions(config) {
     if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
 }
 
-window.exportCalendar = function (target) {
+// The buttons pass the choice as it is at the press: the file may have to wait for a run
+window.exportCalendar = function (
+    target,
+    choice = document.getElementById('selectCalendarScope')?.value || 'all'
+) {
     const t = translations[currentLang];
     if (!globalResult || globalResult.schedule.length === 0) {
         showToast(t.calendarNoData, true);
         return;
     }
     const config = resultConfig();
-    const scope = parseCalendarScope(
-        document.getElementById('selectCalendarScope')?.value || 'all'
-    );
+    const scope = parseCalendarScope(choice);
     const M = config.morningSlots || 0;
     const A = config.afternoonSlots || 0;
     const slotLabel = (i, docObj) => {
@@ -5734,7 +5768,7 @@ window.exportCalendar = function (target) {
         skipNames: [SHORTAGE_MARKER],
     });
     if (events.length === 0) {
-        showToast(t.calendarNoEvents, true);
+        toastWritten(t.calendarNoEvents, true);
         return;
     }
 
@@ -5761,46 +5795,23 @@ window.exportCalendar = function (target) {
         const win = window.open('https://calendar.google.com/calendar/r/settings/export', '_blank');
         if (win) {
             win.opener = null;
-            showToast(t.calendarGoogleHint);
+            toastWritten(t.calendarGoogleHint);
         } else {
-            showToast(t.calendarPopupBlocked, true, 10000);
+            toastWritten(t.calendarPopupBlocked, true);
         }
     } else {
-        showToast(t.calendarAppleHint);
+        toastWritten(t.calendarAppleHint);
     }
 };
 
 window.handleCustomDateRangeChange = function () {
     if (!isCustomDateRange) return;
-    // The run in progress read the dates before these: the next one checks them and says what is wrong
-    if (isCalculating) return window.generateSchedule();
-    const startStr = document.getElementById('inputStartDate').value;
-    const endStr = document.getElementById('inputEndDate').value;
-    if (startStr && endStr) {
-        const sd = parseISODate(startStr);
-        const ed = parseISODate(endStr);
-        if (sd >= ed) {
-            showToast(
-                currentLang === 'th'
-                    ? 'วันที่เริ่มต้นต้องน้อยกว่าวันที่สิ้นสุด'
-                    : 'Start date must be before end date',
-                true
-            );
-            return;
-        }
-        const diffDays = Math.round((ed - sd) / (1000 * 60 * 60 * 24)) + 1;
-        if (diffDays > 90) {
-            showToast(
-                currentLang === 'th'
-                    ? 'ช่วงวันที่เกิน 90 วัน กรุณาตรวจสอบ'
-                    : 'Range exceeds 90 days, please check',
-                true
-            );
-            return;
-        }
-
-        return window.generateSchedule();
-    }
+    const filled = ['inputStartDate', 'inputEndDate'].every(
+        (id) => document.getElementById(id).value
+    );
+    // The run says what is wrong with the dates. One in progress read those before, so it starts over
+    // even with a date missing
+    if (filled || isCalculating) return window.generateSchedule();
 };
 
 // Explicitly attach all remaining entry points called by inline HTML to window object
@@ -5812,6 +5823,14 @@ window.updateOffRow = updateOffRow;
 window.addExtraSlotRow = addExtraSlotRow;
 window.deleteExtraSlot = deleteExtraSlot;
 window.updateExtraSlot = updateExtraSlot;
+for (const name of ['copyScheduleForExcel', 'copySummary', 'exportToExcel', 'exportCalendar']) {
+    const write = window[name];
+    window[name] = (...args) => {
+        if (isCalculating)
+            waiting.set(name + args, { settings: settingsNow(), write: () => write(...args) });
+        else write(...args);
+    };
+}
 
 // ====== FOCUS TRAP (Accessibility – Phase 3) ======
 // Lightweight focus-trap utility (no external dependency needed for plain-script apps)
@@ -5987,8 +6006,9 @@ window.exportConfigJSON = function () {
     dlAnchorElem.click();
     dlAnchorElem.remove();
 
-    if (pendingOverrides || otherPeriod())
-        showToast(translations[currentLang].exportNotOnScreen, true);
+    // A run that goes on is about to put them on screen
+    if (!isCalculating && (pendingOverrides || runRefused || otherPeriod()))
+        toastFailed(translations[currentLang].exportNotOnScreen);
     else
         showToast(
             currentLang === 'th' ? 'ส่งออกการตั้งค่าสำเร็จ!' : 'Config exported successfully!'

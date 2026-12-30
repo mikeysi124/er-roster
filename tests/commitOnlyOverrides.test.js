@@ -117,10 +117,16 @@ const reset = (w, docs) => {
         setInput(w, 'inputMonth', '2');
         await failQuota();
         assert.match(said(), /not the roster on screen/);
-        // Going straight back to that month brings its roster and edits into the file again
         setInput(w, 'inputMonth', '1');
+        assert.match(said(), /not the roster on screen/, 'nor when only the quota was refused');
+        // Going straight back to that month brings its roster and edits into the file again
+        setInput(w, 'inputMonth', '3');
         setInput(w, 'inputSinglePoolQuota', '');
-        await w.generateSchedule();
+        const run = w.generateSchedule();
+        assert.match(said(), /exported successfully/, 'the run is about to show that roster');
+        setInput(w, 'inputMonth', '1');
+        w.generateSchedule();
+        await run;
         assert.match(said(), /exported successfully/);
         assert.deepStrictEqual(snap(w, 'globalResult.schedule'), screen);
         const file = snap(w, 'getCurrentConfig()');

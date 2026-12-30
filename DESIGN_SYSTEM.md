@@ -164,7 +164,9 @@ their quota and how many duties are missing, hidden when nobody is.
 - Edit rejections (manual edit, drag/drop, reset-to-auto) show an error toast with the
   rule label and detail translated to Thai or English, never a raw rule code.
 - A run's toast repeats the problems the run has raised, one a line. `#toast` is as wide as its
-  text up to 45rem or the screen less 1rem a side; past 70vh `#toastContent` scrolls.
+  text up to 45rem or the screen less 1rem a side; past 70vh `#toastContent` scrolls. Clicks go
+  through it to what is underneath, except while it has to scroll; a button already pressed
+  keeps its click even then.
 
 ## Print
 
@@ -187,9 +189,10 @@ table layout at full width on white.
 ## Iconography & app icon
 
 [Lucide Icons](https://lucide.dev) via CDN, pinned (`unpkg.com/lucide@1.55.0`).
-Dynamic render loops use inline `<svg>`. The app icon (favicon, apple-touch-icon,
-`manifest.json`) is an ink square with a teal spine, three white roster rules and a
-red weekend edge — the same mark used in the masthead.
+Dynamic render loops use inline `<svg>`. Every `createIcons()` replaces all icons on the page,
+so `[data-lucide]` takes no pointer events: put a handler or `title` on the button, not on the
+icon. The app icon (favicon, apple-touch-icon, `manifest.json`) is an ink square with a teal
+spine, three white roster rules and a red weekend edge — the same mark used in the masthead.
 
 ## Dark mode
 

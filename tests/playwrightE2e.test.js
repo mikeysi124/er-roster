@@ -137,6 +137,81 @@ async function waitFor(page, fn, timeout = 10000) {
             await waitFor(page, () => page.locator('#tableViewContainer').isVisible());
         });
 
+        await test('an export pressed right after typing in a field gives the file of it', async () => {
+            // Leaving the field starts a run between press and release. It redraws every icon, and in
+            // a window of this height its toast comes up over the .xlsx button, a long one as well.
+            const xlsx = '[onclick="exportToExcel()"]';
+            const middle = async (selector) => {
+                const box = await page.locator(selector).boundingBox();
+                return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+            };
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await page.setViewportSize({
+                width: 1440,
+                height: Math.round((await middle(xlsx)).y) + 38, // under the toast from its first frame
+            });
+            const noSuchDays = Array.from({ length: 40 }, (_, i) => 32 + i).join(', ');
+            let year = 2030;
+            for (const [target, badDays] of [
+                [`${xlsx} svg`, ''],
+                [`${xlsx} span`, ''],
+                [`${xlsx} span`, noSuchDays],
+                ['[onclick="exportConfigJSON()"] svg', ''],
+            ]) {
+                await waitFor(page, () =>
+                    page.evaluate(
+                        () =>
+                            !isCalculating &&
+                            document.getElementById('toast').classList.contains('opacity-0')
+                    )
+                );
+                await page.evaluate(
+                    (days) => (document.getElementById('inputSpecialHols').value = days),
+                    badDays
+                );
+                await page.click('#inputYear', { clickCount: 3 });
+                await page.keyboard.type(String(++year));
+                const at = await middle(target);
+                const file = page.waitForEvent('download', { timeout: 10000 }).catch(() => null);
+                await page.mouse.move(at.x, at.y);
+                await page.mouse.down();
+                await page.mouse.up();
+                const toast = await page.locator('#toast').boundingBox();
+                assert.ok(await file, `no file from ${target} ${badDays}`);
+                if (target.startsWith(xlsx)) {
+                    const name = (await file).suggestedFilename();
+                    assert.ok(name.includes(`Year_${year}`), `the roster before: ${name}`);
+                    assert.ok(
+                        at.x > toast.x &&
+                            at.x < toast.x + toast.width &&
+                            at.y > toast.y &&
+                            at.y < toast.y + toast.height,
+                        'the toast is no longer over the .xlsx button, move the window'
+                    );
+                }
+            }
+            await page.setViewportSize({ width: 1440, height: 1000 });
+        });
+
+        await test('a toast too long for the window still scrolls under the mouse', async () => {
+            await page.evaluate(() => showToast('line\n'.repeat(80), true));
+            const box = await page.locator('#toast').boundingBox();
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+            await page.mouse.wheel(0, 200);
+            await waitFor(page, () =>
+                page.evaluate(() => document.getElementById('toastContent').scrollTop > 0)
+            );
+            // and the short one that takes its place is out of the way again
+            const covers = await page.evaluate(() => {
+                showToast('short');
+                const { x, y, width, height } = document
+                    .getElementById('toast')
+                    .getBoundingClientRect();
+                return !!document.elementFromPoint(x + width / 2, y + height / 2).closest('#toast');
+            });
+            assert.ok(!covers, 'a short toast takes the mouse');
+        });
+
         await test('phone settings drawer opens and closes with Escape', async () => {
             await page.setViewportSize({ width: 390, height: 844 });
             await page.waitForTimeout(200);

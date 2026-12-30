@@ -19,6 +19,17 @@
         outline-offset: 2px;
     }
 
+    /* lucide.createIcons() replaces every icon on the page, even one being pressed, and a press on
+       an element that is gone gives no click. Let the button itself take the press. */
+    [data-lucide] {
+        pointer-events: none;
+    }
+
+    /* A toast long enough to scroll takes the mouse, but not from a button being pressed */
+    :root:has(button:active) #toast {
+        pointer-events: none;
+    }
+
     @media (prefers-reduced-motion: reduce) {
         *,
         *::before,

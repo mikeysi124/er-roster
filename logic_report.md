@@ -439,7 +439,7 @@ Here is a detailed breakdown of the functions in `app.js`:
       }
     }
     ```
-*   **Edits and earlier days**: `manualOverrides` and `realDays` are the ones the next solver run will use. While a run goes on or after one was refused, the roster on screen is an older one: its edits are left out if the inputs name another period, and an import that still waits for its run is saved with its own. The toast after the export then says that the file is not the roster on screen.
+*   **Edits and earlier days**: `manualOverrides` and `realDays` are the ones the next solver run will use. While a run goes on or after one was refused, the roster on screen is an older one: its edits are left out if the inputs name another period, and an import that still waits for its run is saved with its own. After a run that was refused, the toast of the export says that the file is not the roster on screen.
 
 #### `importConfigJSON(event)`
 *   **Responsibility**: Processes an imported JSON file.

@@ -317,7 +317,7 @@ const SHORTAGE = '__SHORTAGE__';
         assert.deepStrictEqual(names()[0], [SHORTAGE, '-', first[1]]);
         w.resetSlotToAuto(1, 2);
         assert.deepStrictEqual(names()[0], [SHORTAGE, SHORTAGE, '-']);
-        assert.strictEqual(short(), 2);
+        assert.strictEqual(w.document.getElementById('statShortages').textContent, '2duties'); // on one day
         // Somebody back on the night, and one may be missing again: by hand, by undo, on screen too
         const cell = () => w.document.getElementById('btn-day-1-slot-1').getAttribute('aria-label');
         assert.match(cell(), /Shortage/);

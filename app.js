@@ -4571,7 +4571,7 @@ function updateStatsDashboard() {
     const shortagesCard = document.getElementById('statShortagesCard');
     const shortagesText = document.getElementById('statShortages');
 
-    shortagesText.innerHTML = `${shortages}<span class="ml-1 text-[12px] font-normal text-ink-2 dark:text-slate-400">${currentLang === 'th' ? 'วัน' : 'days'}</span>`;
+    shortagesText.innerHTML = `${shortages}<span class="ml-1 text-[12px] font-normal text-ink-2 dark:text-slate-400">${currentLang === 'th' ? 'เวร' : 'duties'}</span>`;
     shortagesText.className =
         'mt-1.5 text-[24px] leading-none font-semibold tracking-tight ' +
         (shortages > 0 ? 'text-signal dark:text-signal-bright' : 'text-ink dark:text-slate-100');

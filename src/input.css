@@ -140,4 +140,15 @@
             transform: translateY(0);
         }
     }
+
+    /* A run's closing message can list a dozen problems: on a phone it takes the width and scrolls. */
+    #toast {
+        width: max-content;
+        max-width: min(45rem, calc(100% - 2rem));
+    }
+
+    #toastContent {
+        max-height: 70vh;
+        overflow-y: auto;
+    }
 }

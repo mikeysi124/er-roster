@@ -8,15 +8,16 @@ const { loadApp, reset, setInput, snap, runner, validIdx } = require('./domHarne
 
 const DOCS = [...'ABCDEFGH'];
 const TYPED = [1, 2, 3, 4]; // January 2026: Thursday, Friday, Saturday, Sunday
-const isWeekend = (day) => [0, 6].includes(new Date(2026, 0, day).getDay());
+// Day 1 of the roster is the given day of January
+const isWeekend = (day, first) => [0, 6].includes(new Date(2026, 0, first + day - 1).getDay());
 
 // [weekday, Sat-Sun, special, total] of each doctor, counted from [day, names] rows
-const count = (days, typed) => {
+const count = (days, typed, first = 1) => {
     const out = {};
     days.forEach(([day, names]) =>
         names.forEach((n) => {
             out[n] = out[n] || [0, 0, 0, 0];
-            out[n][typed.includes(day) ? 2 : isWeekend(day) ? 1 : 0]++;
+            out[n][typed.includes(day) ? 2 : isWeekend(day, first) ? 1 : 0]++;
             out[n][3]++;
         })
     );
@@ -60,10 +61,11 @@ const count = (days, typed) => {
         };
     };
 
-    const check = (typed) => {
+    const check = (typed, first) => {
         const want = count(
             snap(w, 'globalResult.schedule').map((r) => [r.day, r.selectedDocs.map((s) => s.name)]),
-            typed
+            typed,
+            first
         );
         for (const [lang, special] of [
             ['th', /พิเศษ/],
@@ -105,6 +107,17 @@ const count = (days, typed) => {
             assert.deepStrictEqual(check(TYPED), before);
         });
     }
+
+    await test('a custom range over two months counts its special holidays by date', async () => {
+        reset(w, DOCS);
+        w.eval('isCustomDateRange = true');
+        setInput(w, 'inputStartDate', '2026-01-30');
+        setInput(w, 'inputEndDate', '2026-02-08');
+        setInput(w, 'inputSpecialHols', '01/02/2026, 03/02/2026'); // a Sunday and a Tuesday
+        await w.generateSchedule();
+        const total = Object.values(check([3, 5], 30)).reduce((n, c) => n + c[2], 0);
+        assert.strictEqual(total, 4, '2 days of 2 duties');
+    });
 
     await test('a month with no special holiday shows 0 for everyone', async () => {
         reset(w, DOCS);

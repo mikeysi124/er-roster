@@ -272,7 +272,7 @@ Quota-density ranking needs "days left on which this doctor has no off request" 
 *   **Slot counts**: default slots per day clamp to 1..10 (NaN falls back to 2). Shift-mode Morning/Afternoon/Night counts clamp to 0..10 (NaN becomes 1; all zero becomes 1/1/1). A single-number per-day role-slot override is capped at 50. Negative or NaN counts never throw.
 *   **Off Duty Period**: UI is 0-based, clamped 0..6 (0 = no gap, 1 = one day off after a duty; NaN gives 1). The solver keeps `offDutyPeriod = UI + 1` internally. Exports carry `configVersion: 2`; older files are migrated by subtracting one.
 *   **Floor**: clamped 0..60, NaN gives 0.
-*   **Dates**: `parseDateDDMMYYYY` rejects impossible dates such as 31/02/2026 (no rollover to 03/03), accepts Buddhist-era years (>2500 minus 543) and two-digit years (+2000). Inverted off-request ranges are rejected with a toast; ranges over 90 days are refused or warned. A custom range needs start strictly before end (start >= end is rejected) and at most 90 days.
+*   **Dates**: `parseDateDDMMYYYY` rejects impossible dates such as 31/02/2026 (no rollover to 03/03), accepts Buddhist-era years (>2500 minus 543) and two-digit years (+2000). Inverted off-request ranges are rejected with a toast; ranges over 90 days are refused or warned. In a month, an off date that is more than a number or a range, such as `5 12` or `5–7` with a long dash, keeps the day `parseInt` can read and warns about the rest; a holiday or no-duty chip like that, or past the month's end, is reported as ignored. A custom range needs start strictly before end (start >= end is rejected) and at most 90 days.
 *   **Custom-range slot overrides**: keyed by canonical `YYYY-MM-DD`; `DD/MM/YYYY` and a bare day number are normalised to it.
 
 ---
@@ -350,7 +350,7 @@ Here is a detailed breakdown of the functions in `app.js`:
     globalResult = { schedule, originalSchedule, relaxations, ...snapshot };
     pruneOverrides(...); applyManualOverrides(config);                 // section 4 of the override pipeline
     ```
-*   **Toasts**: Success shows `Schedule calculated successfully with Smart Solver!` plus ` (N warnings)` when `relaxations.length > 0`. A result with shortages shows a warning toast instead. When a doctor ends up below their quota, manual overrides included, the toast is a warning too and names each one with the duties missing (`quotaShortText`). A roster that is entirely shortages is rejected as impossible.
+*   **Toasts**: Success shows `Schedule calculated successfully with Smart Solver!` plus ` (N warnings)` when `relaxations.length > 0`. A result with shortages shows a warning toast instead. When a doctor ends up below their quota, manual overrides included, the toast is a warning too and names each one with the duties missing (`quotaShortText`). Only one toast shows at a time, so every toast of a run repeats what that run has already warned about (`runWarnings` in `showToast`), and a run with such a warning is called completed, not successful. A roster that is entirely shortages is rejected as impossible.
 
 #### `generateSingleScheduleCandidate(randomness, config)`
 *   **Inputs**: `randomness` (0 = pure greedy, >0 = scales the seeded ranking noise), `config` (object containing parsed constraints, including the seeded `rng`).

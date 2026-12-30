@@ -95,6 +95,16 @@ async function settle(w) {
     while (w.eval('isCalculating')) await sleep(20);
 }
 
+// From here on toasts are drawn as well as recorded. Returns a reader of the text left on screen.
+function drawToasts(w) {
+    const record = w.showToast;
+    w.showToast = (...args) => {
+        record(...args);
+        w.realShowToast(...args);
+    };
+    return () => w.document.getElementById('toastMsg').textContent;
+}
+
 // JSON round trip: deepStrictEqual across the jsdom and Node realms fails on prototypes
 const snap = (w, expr) => JSON.parse(w.eval(`JSON.stringify(${expr})`));
 
@@ -140,4 +150,15 @@ function validIdx(w, day, slot, prefer) {
     return i >= 0 ? i : prefer;
 }
 
-module.exports = { validIdx, loadApp, reset, settle, setInput, snap, importJSON, runner, sleep };
+module.exports = {
+    validIdx,
+    loadApp,
+    reset,
+    settle,
+    setInput,
+    snap,
+    importJSON,
+    drawToasts,
+    runner,
+    sleep,
+};

@@ -1,6 +1,6 @@
 // Invalid counts and impossible dates must not crash or roll over silently.
 const assert = require('assert');
-const { loadApp, reset, settle, setInput, snap } = require('./domHarness');
+const { loadApp, reset, settle, setInput, snap, drawToasts } = require('./domHarness');
 
 let total = 0;
 let passed = 0;
@@ -85,6 +85,45 @@ async function test(name, fn) {
         w.addDoctor('A');
         assert.strictEqual(w.eval('doctors.length'), 2);
         assert.ok(w.toasts.some((t) => t.isError));
+    });
+
+    const onScreen = drawToasts(w);
+
+    await test('an off date the app cannot read in full is still on screen after the run', async () => {
+        for (const [date, off] of [
+            ['abc', []],
+            ['10-2', []],
+            ['5 12', ['5']],
+            ['5–7', ['5']],
+            ['5-7-9', ['5', '6', '7']],
+        ]) {
+            reset(w);
+            w.eval(`offData = [{ id: 1, date: '${date}', names: 'A' }]`);
+            await w.generateSchedule();
+            assert.deepStrictEqual(snap(w, 'Object.keys(resultConfig().offMap)'), off, date);
+            assert.ok(onScreen().includes(date), `${date}: ${onScreen()}`);
+            assert.ok(!/successfully/.test(onScreen()), onScreen());
+        }
+        // Nothing of it stays for the next run
+        w.eval(`offData = [{ id: 1, date: '5, 7 - 9', names: 'A' }]`);
+        await w.generateSchedule();
+        assert.deepStrictEqual(snap(w, 'Object.keys(resultConfig().offMap)'), ['5', '7', '8', '9']);
+        assert.match(onScreen(), /^Schedule calculated successfully.*$/); // one line
+    });
+
+    await test('a day chip that is no day of the month is reported, not read as its first number', async () => {
+        for (const chip of ['1-4', '1–4', '1234', '2.5']) {
+            reset(w);
+            setInput(w, 'inputNoDuty', `${chip}, 9`);
+            await w.generateSchedule();
+            const closed = snap(w, 'globalResult.schedule.filter((r) => r.isNoDuty)');
+            assert.deepStrictEqual(
+                closed.map((r) => r.day),
+                [9],
+                chip
+            );
+            assert.ok(onScreen().includes(`"${chip}"`), `${chip}: ${onScreen()}`);
+        }
     });
 
     console.log(`\ninputValidation: PASSED: ${passed}/${total}, FAILED: ${total - passed}`);

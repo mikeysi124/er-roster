@@ -163,6 +163,8 @@ their quota and how many duties are missing, hidden when nobody is.
   as a line break (used by multi-line refusals such as the per-doctor capacity list).
 - Edit rejections (manual edit, drag/drop, reset-to-auto) show an error toast with the
   rule label and detail translated to Thai or English, never a raw rule code.
+- A run's toast repeats the problems the run has raised, one a line. `#toast` is as wide as its
+  text up to 45rem or the screen less 1rem a side; past 70vh `#toastContent` scrolls.
 
 ## Print
 

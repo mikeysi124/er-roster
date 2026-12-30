@@ -989,9 +989,18 @@ function toggleLockConditionUI() {
 window.toggleLockConditionUI = toggleLockConditionUI;
 
 let toastTimer;
+// Problems the last run has raised. The toast shows one text at a time, so while a run goes on each
+// new one repeats them: its closing message must not hide an off date it could not read.
+let runWarnings = [];
 // Optional third argument: duration in ms (default 3s, 10s for errors). Read via `arguments` so the
 // two-parameter signature that many test harnesses patch by regex stays intact.
 function showToast(msg, isError = false) {
+    if (isCalculating) {
+        const earlier = runWarnings.filter((m) => m !== msg);
+        if (isError) runWarnings = [...earlier, msg];
+        if (earlier.length > 0) isError = true;
+        msg = [msg, ...earlier].join('\n');
+    }
     const duration = arguments[2] ?? (isError ? 10000 : 3000);
     const toast = document.getElementById('toast');
     const toastContent = document.getElementById('toastContent');
@@ -1372,19 +1381,26 @@ function parseUIConfig() {
         return date;
     };
 
+    let numDays = scheduleDates.length;
+
+    // Fallback for isolated test environments that don't trigger generateSchedule
+    if (numDays === 0 && !isCustomDateRange) {
+        numDays = new Date(calcYear, month, 0).getDate();
+    }
+
     // Day list chips: plain day numbers, or DD/MM/YYYY in a custom range (mapped to the range's day index)
     const parseDayTokens = (input) =>
         input
             .split(',')
             .map((t) => t.trim())
             .map((t) => {
-                if (!isCustomDateRange) return parseInt(t);
-                const dt = parseDateDDMMYYYY(t);
-                const idx =
-                    dt && scheduleDates.length
-                        ? Math.round((dt - scheduleDates[0]) / 86400000) + 1
-                        : NaN;
-                if (idx >= 1 && idx <= scheduleDates.length) return idx;
+                const dt = isCustomDateRange && parseDateDDMMYYYY(t);
+                const idx = !isCustomDateRange
+                    ? Number(/^\d+$/.exec(t) ?? NaN) // not parseInt, which reads "1-4" as the 1st
+                    : dt && scheduleDates.length
+                      ? Math.round((dt - scheduleDates[0]) / 86400000) + 1
+                      : NaN;
+                if (idx >= 1 && idx <= numDays) return idx;
                 // Dropped: say so once per chip instead of silently ignoring it
                 if (t && !warnedChips.has(t)) {
                     warnedChips.add(t);
@@ -1393,17 +1409,11 @@ function parseUIConfig() {
                         true
                     );
                 }
-                return NaN;
+                return isCustomDateRange ? NaN : idx; // a 31st in February: the seed reads this list
             })
             .filter((d) => !isNaN(d));
     const specialHols = parseDayTokens(specialHolidaysInput);
     const noDutyDays = parseDayTokens(noDutyDaysInput);
-    let numDays = scheduleDates.length;
-
-    // Fallback for isolated test environments that don't trigger generateSchedule
-    if (numDays === 0 && !isCustomDateRange) {
-        numDays = new Date(calcYear, month, 0).getDate();
-    }
 
     const holidaySet = new Set(specialHols);
     const noDutySet = new Set(noDutyDays);
@@ -1548,6 +1558,15 @@ function parseUIConfig() {
                     }
                 }
             } else {
+                // parseInt reads "5 12" or "5–7" as the 5th: that day stays off, but not in silence
+                if (!/^\d+(\s*-\s*\d+)?$/.test(token)) {
+                    showToast(
+                        currentLang === 'th'
+                            ? `รูปแบบวันที่ไม่ถูกต้อง: ${token}`
+                            : `Invalid format: ${token}`,
+                        'warning'
+                    );
+                }
                 if (token.includes('-')) {
                     const parts = token.split('-');
                     const start = parseInt(parts[0], 10);
@@ -1574,26 +1593,12 @@ function parseUIConfig() {
                             if (!map[i]) map[i] = new Set();
                             entries.forEach((n) => map[i].add(n));
                         }
-                    } else {
-                        showToast(
-                            currentLang === 'th'
-                                ? `รูปแบบวันที่ไม่ถูกต้อง: ${token}`
-                                : `Invalid format: ${token}`,
-                            'warning'
-                        );
                     }
                 } else {
                     const d = parseInt(token, 10);
                     if (!isNaN(d)) {
                         if (!map[d]) map[d] = new Set();
                         entries.forEach((n) => map[d].add(n));
-                    } else {
-                        showToast(
-                            currentLang === 'th'
-                                ? `รูปแบบวันที่ไม่ถูกต้อง: ${token}`
-                                : `Invalid format: ${token}`,
-                            'warning'
-                        );
                     }
                 }
             }
@@ -3208,6 +3213,7 @@ window.generateSchedule = function () {
 async function runScheduleOnce() {
     window.lockWarningShown = false;
     window.floorModeWarningShown = false;
+    runWarnings = [];
 
     const btn = document.getElementById('btnCalculate');
     let originalHtml = '';
@@ -3526,6 +3532,7 @@ async function runScheduleOnce() {
 
         const quotaShort = quotaShortText(config);
         const quotaLine = quotaShort && `\n${quotaShort}`;
+        const flawed = quotaShort || runWarnings.length > 0; // not a plain success
         if (shortages > 0) {
             showToast(
                 (currentLang === 'th'
@@ -3538,8 +3545,8 @@ async function runScheduleOnce() {
             const n = globalResult.relaxations.length;
             showToast(
                 (currentLang === 'th'
-                    ? `${quotaShort ? 'จัดตารางเวรเสร็จสิ้น' : 'จัดตารางเวรด้วย Smart Solver สำเร็จ!'}${n ? ` (คำเตือน ${n} รายการ)` : ''}`
-                    : `${quotaShort ? 'Schedule completed' : 'Schedule calculated successfully with Smart Solver!'}${n ? ` (${n} warnings)` : ''}`) +
+                    ? `${flawed ? 'จัดตารางเวรเสร็จสิ้น' : 'จัดตารางเวรด้วย Smart Solver สำเร็จ!'}${n ? ` (คำเตือน ${n} รายการ)` : ''}`
+                    : `${flawed ? 'Schedule completed' : 'Schedule calculated successfully with Smart Solver!'}${n ? ` (${n} warnings)` : ''}`) +
                     quotaLine,
                 quotaShort !== ''
             );
@@ -6303,12 +6310,15 @@ window.importConfigJSON = function (event) {
             if (importInput) importInput.value = ''; // Reset file input
         }
         if (applied && window.initialized) await generateSchedule(); // Re-calculate
-        // Last, so the run's own toasts do not replace it
+        // Last, so the run's own toasts do not replace it, and with what they warned about
         if (applied && unknownOff.length)
             showToast(
-                translations[currentLang].importOffUnknown.replace('{names}', () =>
-                    unknownOff.join(', ')
-                ),
+                [
+                    translations[currentLang].importOffUnknown.replace('{names}', () =>
+                        unknownOff.join(', ')
+                    ),
+                    ...runWarnings,
+                ].join('\n'),
                 true
             );
     };

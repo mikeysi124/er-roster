@@ -7,7 +7,8 @@
 // rules count them. Leave out a day not known, [] is a day nobody worked.
 // Runs the real app through tests/domHarness.js, prints the table and re-checks on its own:
 // off requests, one duty a day, no morning after a night, the night cap.
-// shortcut: 3-shift mode and off dates as day numbers or ranges only, extend for dd/mm/yyyy
+// Off dates are day numbers in a month, DD/MM/YYYY in a custom date range, as in the app.
+// shortcut: 3-shift mode only, extend when a roster in another mode has to run here
 const fs = require('fs');
 const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
 
@@ -39,6 +40,19 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
     const known = (n, where) => {
         if (n && !doctors.includes(n)) bad.push(`${where}มีชื่อ ${n} ที่ไม่อยู่ในรายชื่อ`);
     };
+    const addDays = w.eval('addDays');
+    const isoDays = Array.from({ length: rc.numDays }, (_, i) => addDays(rc.periodStart, i));
+    // Its place in the roster, 0 when it is not a day of it
+    const dayNo = (text) => {
+        if (!rc.isCustomDateRange) return /^\d+$/.test(text) ? Number(text) : 0;
+        const [, d, m, y] = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) || [];
+        if (!d) return 0;
+        const iso = [y > 2500 ? y - 543 : y, m.padStart(2, '0'), d.padStart(2, '0')].join('-');
+        return isoDays.indexOf(iso) + 1;
+    };
+    // Day 1 of a custom range is no 1st of a month: name it by its date
+    const dayText = (n) =>
+        rc.isCustomDateRange ? isoDays[n - 1].slice(5).split('-').reverse().join('/') : String(n);
     const off = new Set();
     (cfg.offData || []).forEach((r) => {
         const names = String(r.names ?? '')
@@ -50,9 +64,8 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
         String(r.date)
             .split(',')
             .forEach((p) => {
-                const m = p.trim().match(/^(\d+)(?:-(\d+))?$/);
-                const [a, b] = m ? [Number(m[1]), Number(m[2] ?? m[1])] : [];
-                if (!m || a < 1 || a > b || b > rc.numDays)
+                const [a, b = a, more] = p.split('-').map((x) => dayNo(x.trim()));
+                if (more !== undefined || a < 1 || a > b || b > rc.numDays)
                     return bad.push(`ตรวจวันขอหยุดไม่ได้ ${p.trim()}`);
                 for (let d = a; d <= b; d++) names.forEach((n) => off.add(`${d}|${n}`));
             });
@@ -81,15 +94,15 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
         const names = row.selectedDocs.map(name);
         shortage += names.filter((n) => n === 'ขาด').length;
         names.forEach((n, i) => {
-            if (off.has(`${row.day}|${n}`)) bad.push(`${n} ลงเวรวันขอหยุด ${row.day}`);
+            if (off.has(`${row.day}|${n}`)) bad.push(`${n} ลงเวรวันขอหยุด ${dayText(row.day)}`);
             if (n !== 'ขาด' && n !== '-' && names.indexOf(n) !== i)
-                bad.push(`${n} ซ้ำ 2 กะวันที่ ${row.day}`);
+                bad.push(`${n} ซ้ำ 2 กะวันที่ ${dayText(row.day)}`);
             if (i < cut[0] && n !== 'ขาด' && n !== '-' && lastNight.includes(n))
-                bad.push(`${n} ลงดึกต่อเช้าวันที่ ${row.day}`);
+                bad.push(`${n} ลงดึกต่อเช้าวันที่ ${dayText(row.day)}`);
         });
         lastNight = names.slice(cut[1]);
         const part = (a, b) => names.slice(a, b).join(' ') || '-';
-        const label = `${String(row.day).padStart(2)} ${row.dayName.slice(0, 3)}${row.isHoliday ? '*' : ' '}`;
+        const label = `${dayText(row.day).padStart(2)} ${row.dayName.slice(0, 3)}${row.isHoliday ? '*' : ' '}`;
         console.log(`${label} | ${part(0, cut[0])} | ${part(cut[0], cut[1])} | ${part(cut[1])}`);
     }
     console.log('\nคน | รวม | เช้า | บ่าย | ดึก | ส-อา | หยุดพิเศษ');

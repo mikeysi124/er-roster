@@ -243,6 +243,36 @@ const runRoster = (cfg, breakApp) =>
         assert.match(notCounted.out, /ต้องตรวจวันพักกับดึกต่อเช้าช่วงต้นเดือนเอง/);
     });
 
+    await test('run-roster.js reads the off dates of a custom range', async () => {
+        const custom = (date) =>
+            shiftConfig({
+                offData: [{ id: 1, date, names: 'B, C, D, E, F' }],
+                inputs: { inputStartDate: '2026-01-28', inputEndDate: '2026-02-10' },
+                checkboxes: { chkCustomDateRange: true },
+            });
+        const dates = '30/01/2026-02/02/2026, 5/2/2569';
+        const ignoreOff = `(() => {
+            const real = parseUIConfig;
+            parseUIConfig = () => Object.assign(real(), { offMap: {} });
+        })()`;
+        const [good, ignored, ...refused] = await Promise.all([
+            runRoster(custom(dates)),
+            runRoster(custom(dates), ignoreOff),
+            // The day after the range, a date that does not exist, a bare day number
+            ...['11/02/2026', '31/02/2026', '5'].map((date) => runRoster(custom(date))),
+        ]);
+        assert.strictEqual(good.code, 0, good.out.slice(-300));
+        assert.match(good.out, /\n30\/01 Fri {2}\| /);
+        assert.strictEqual(ignored.code, 1);
+        for (const day of ['30/01', '02/02', '05/02'])
+            assert.match(ignored.out, new RegExp(`[B-F] ลงเวรวันขอหยุด ${day}\n`));
+        assert.doesNotMatch(ignored.out, /ลงเวรวันขอหยุด (29\/01|03\/02|04\/02|06\/02)/);
+        refused.forEach((r) => {
+            assert.strictEqual(r.code, 1);
+            assert.match(r.out, /ตรวจวันขอหยุดไม่ได้/);
+        });
+    });
+
     await test('run-roster.js checks the night before the first day on its own', async () => {
         const cfg = { ...off('1', 'B, C, D, E, F'), realDays };
         // An app that forgot that night puts A in the morning: the runner has to notice

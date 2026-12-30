@@ -318,6 +318,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (nightCapInput) {
         nightCapInput.addEventListener('change', () => generateSchedule());
     }
+    for (const id of ['inputNightOptional', 'chkAllowHolidayPairs'])
+        document.getElementById(id)?.addEventListener('change', () => generateSchedule());
 
     const defaultSlotsInput = document.getElementById('inputDefaultSlots');
     if (defaultSlotsInput) {
@@ -463,6 +465,7 @@ function toggleShiftBasedUI() {
         }
     }
     syncCustomSlotsDivider();
+    renderOffRequests(); // its rows only offer a choice of shifts in this mode
 }
 
 // Close dropdown selectors when clicking outside
@@ -761,7 +764,7 @@ function removeDoctor(index) {
     doctors = doctors.filter((_, i) => i !== index);
     // Their overrides are pruned when a run commits (a failed run still shows this doctor)
 
-    // ...and from off requests and the locked-doctor list
+    // ...and from off requests and the locked-doctor and senior lists
     offData.forEach((req) => {
         req.names = String(req.names)
             .split(',')
@@ -769,12 +772,15 @@ function removeDoctor(index) {
             .filter((n) => n && n !== name)
             .join(', ');
     });
-    const specialInput = document.getElementById('inputSpecialDocs');
-    specialInput.value = specialInput.value
-        .split(',')
-        .map((d) => d.trim())
-        .filter((d) => d && d !== name)
-        .join(', ');
+    for (const id of ['inputSpecialDocs', 'inputSeniorDocs']) {
+        const listInput = document.getElementById(id);
+        if (listInput)
+            listInput.value = listInput.value
+                .split(',')
+                .map((d) => d.trim())
+                .filter((d) => d && d !== name)
+                .join(', ');
+    }
 
     const quotaInput = document.getElementById('inputSinglePoolQuota');
     if (quotaInput)
@@ -888,12 +894,16 @@ window.toggleOffDoctorByIndex = function (reqId, index, isChecked) {
     if (doc) window.toggleOffDoctor(reqId, doc, isChecked);
 };
 
-// Render special lock selections
+// Render special lock selections and shift mode's seniors
 function renderSpecialDocsCheckboxList() {
-    const container = document.getElementById('specialDocsCheckboxList');
+    for (const list of ['Special', 'Senior']) renderDocsCheckboxList(list);
+}
+
+function renderDocsCheckboxList(list) {
+    const container = document.getElementById(`${list.toLowerCase()}DocsCheckboxList`);
     if (!container) return;
 
-    const inputVal = document.getElementById('inputSpecialDocs').value;
+    const inputVal = document.getElementById(`input${list}Docs`).value;
     const selected = inputVal
         .split(',')
         .map((d) => d.trim())
@@ -910,15 +920,15 @@ function renderSpecialDocsCheckboxList() {
         const label = document.createElement('label');
         label.className = `flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer text-xs font-bold transition-all ${isChecked ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-200 dark:border-indigo-900 text-indigo-700 dark:text-indigo-400' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50'}`;
         label.innerHTML = `
-            <input type="checkbox" value="${esc(doc)}" ${isChecked} onchange="toggleSpecialDocByIndex(${index}, this.checked)" class="rounded text-indigo-600 focus:ring-indigo-200 w-3.5 h-3.5 dark:border-slate-700 dark:bg-slate-900">
+            <input type="checkbox" value="${esc(doc)}" ${isChecked} onchange="toggleSpecialDocByIndex(${index}, this.checked, '${list}')" class="rounded text-indigo-600 focus:ring-indigo-200 w-3.5 h-3.5 dark:border-slate-700 dark:bg-slate-900">
             <span>${esc(doc)}</span>
         `;
         container.appendChild(label);
     });
 }
 
-window.toggleSpecialDoc = function (doc, isChecked) {
-    const input = document.getElementById('inputSpecialDocs');
+window.toggleSpecialDoc = function (doc, isChecked, list = 'Special') {
+    const input = document.getElementById(`input${list}Docs`);
     let selected = input.value
         .split(',')
         .map((d) => d.trim())
@@ -931,13 +941,16 @@ window.toggleSpecialDoc = function (doc, isChecked) {
     }
 
     input.value = selected.join(', ');
-    renderSpecialDocsCheckboxList();
+    renderDocsCheckboxList(list);
     generateSchedule();
 };
 
-window.toggleSpecialDocByIndex = function (index, isChecked) {
+window.toggleSpecialDocByIndex = function (index, isChecked, list = 'Special') {
     const doc = doctors[index];
-    if (doc) window.toggleSpecialDoc(doc, isChecked);
+    if (!doc) return;
+    window.toggleSpecialDoc(doc, isChecked, list);
+    // The list was drawn again: give the keyboard its place back
+    document.querySelectorAll(`#${list.toLowerCase()}DocsCheckboxList input`)[index]?.focus();
 };
 
 // UI Handlers
@@ -1007,7 +1020,11 @@ function showToast(msg, isError = false) {
     }, duration);
 }
 
+// Shifts an off row can cover instead of the whole day: one, or two when only the third is worked
+const OFF_SHIFTS = ['M', 'A', 'N', 'AN', 'MN', 'MA'];
+
 function renderOffRequests() {
+    const isShiftBased = document.getElementById('chkShiftBased')?.checked;
     const container = document.getElementById('offRequestsList');
     if (offData.length === 0) {
         container.innerHTML = `<p class="text-[12px] text-slate-500 dark:text-slate-400 text-center py-2">${translations[currentLang].offRequestsNone || ''}</p>`;
@@ -1016,9 +1033,15 @@ function renderOffRequests() {
     container.innerHTML = '';
     offData.forEach((req) => {
         const div = document.createElement('div');
-        div.className =
-            'flex gap-2 items-center bg-paper dark:bg-night p-2 rounded-[3px] border border-rule dark:border-rule-dark';
+        // In shift mode the date has a line of its own, then the names, then the shifts
+        div.className = `flex ${isShiftBased ? 'flex-wrap ' : ''}gap-2 items-center bg-paper dark:bg-night p-2 rounded-[3px] border border-rule dark:border-rule-dark`;
 
+        const T = translations[currentLang];
+        const shiftPicker = isShiftBased
+            ? `<select aria-label="${T.offShiftLabel}${req.date ? ' ' + esc(req.date) : ''}" onchange="updateOffRow(${req.id}, 'shifts', this.value)" class="w-full bg-white dark:bg-night border border-rule dark:border-rule-dark rounded-[3px] px-2.5 py-1.5 text-[12px] outline-none focus:border-duty font-medium text-ink dark:text-slate-100">
+                ${['', ...OFF_SHIFTS].map((s) => `<option value="${s}" ${s === (req.shifts || '') ? 'selected' : ''}>${T['offShift_' + s]}</option>`).join('')}
+            </select>`
+            : '';
         const optionsHtml = getDropdownOptionsHtml(req.id, req.names);
         const selectedNames = req.names
             .split(',')
@@ -1026,10 +1049,10 @@ function renderOffRequests() {
             .filter((n) => n);
 
         div.innerHTML = `
-            <div class="${isCustomDateRange ? 'w-56' : 'w-48'} shrink-0 font-sans">
+            <div class="${isCustomDateRange ? 'w-56' : 'w-48'} ${isShiftBased ? 'grow ' : ''}shrink-0 font-sans">
                 <input type="text" aria-label="${translations[currentLang].tableDateCol}" placeholder="${isCustomDateRange ? (currentLang === 'th' ? 'เช่น 20/05/2026 หรือ 25/02/2026-04/03/2026' : 'e.g. 20/05/2026, or 25/02/2026-04/03/2026') : currentLang === 'th' ? 'เช่น 5, 12 หรือ 2-10' : 'e.g. 5, 12, or 2-10'}" value="${esc(req.date)}" onchange="updateOffRow(${req.id}, 'date', this.value)" class="w-full text-center border border-rule dark:border-rule-dark rounded-[3px] py-1.5 text-[12px] outline-none focus:border-duty bg-white dark:bg-night font-medium text-ink dark:text-slate-100">
             </div>
-            <div class="relative flex-1">
+            <div class="relative flex-1 ${isShiftBased ? 'min-w-[50%]' : ''}">
                 <button type="button" onclick="toggleDropdown(event, 'dropdown-${req.id}')" class="w-full text-left border border-rule dark:border-rule-dark rounded-[3px] px-2.5 py-1.5 text-[12px] bg-white dark:bg-night flex justify-between items-center hover:border-duty transition-colors">
                     <span id="offReqBtnText-${req.id}" class="truncate text-slate-700 dark:text-slate-200 font-semibold">${selectedNames.length > 0 ? esc(selectedNames.join(', ')) : currentLang === 'th' ? 'เลือกแพทย์...' : 'Select...'}</span>
                     <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 shrink-0"></i>
@@ -1039,6 +1062,7 @@ function renderOffRequests() {
                 </div>
             </div>
             <button type="button" onclick="deleteOffRow(${req.id})" aria-label="${translations[currentLang].ariaRemove}${req.date ? ' ' + esc(req.date) : ''}" class="text-ink-2 hover:text-signal hover:bg-signal/5 p-1.5 rounded-[3px] transition-colors"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+            ${shiftPicker}
         `;
         container.appendChild(div);
     });
@@ -1054,6 +1078,8 @@ function updateOffRow(id, field, value) {
     const index = offData.findIndex((o) => o.id === id);
     if (index !== -1) {
         offData[index][field] = value;
+        // A whole day off has no shifts property: the seed of an older file is made from these rows
+        if (!offData[index].shifts) delete offData[index].shifts;
         generateSchedule();
     }
 }
@@ -1296,6 +1322,24 @@ function parseUIConfig() {
     const nightCap = isShiftBased
         ? Math.max(0, parseInt(document.getElementById('inputNightCap')?.value, 10) || 0)
         : 0;
+    // How many of the night slots may stay empty without counting as short, never all of them
+    const nightOptional = isShiftBased
+        ? Math.max(
+              0,
+              Math.min(
+                  nightSlots - 1,
+                  parseInt(document.getElementById('inputNightOptional')?.value, 10) || 0
+              )
+          )
+        : 0;
+    // Every shift needs one of these. Nobody listed: no such rule.
+    const seniors = isShiftBased
+        ? (document.getElementById('inputSeniorDocs')?.value || '')
+              .split(',')
+              .map((d) => d.trim())
+              .filter((d) => doctors.includes(d))
+        : [];
+    const allowHolidayPairs = !!document.getElementById('chkAllowHolidayPairs')?.checked;
 
     const chkSoftAlternate = document.getElementById('chkSoftAlternate')?.checked ?? true;
     const selectAlternateStrength =
@@ -1420,6 +1464,7 @@ function parseUIConfig() {
     };
 
     const offMap = {};
+    const shiftOffMap = {}; // same days, but each entry is a shift letter and a name: 'MAnn'
     offData.forEach((req) => {
         const fullDateStr = String(req.date).trim();
         if (!fullDateStr || !req.names) return;
@@ -1429,6 +1474,10 @@ function parseUIConfig() {
             .map((n) => n.trim())
             .filter((n) => n);
         if (namesArr.length === 0) return;
+        // A row can cover some shifts only. Without shifts it is always the whole day.
+        const shifts = isShiftBased && req.shifts ? [...req.shifts] : null;
+        const map = shifts ? shiftOffMap : offMap;
+        const entries = shifts ? namesArr.flatMap((n) => shifts.map((s) => s + n)) : namesArr;
 
         const tokens = fullDateStr
             .split(',')
@@ -1472,8 +1521,8 @@ function parseUIConfig() {
                                 startDate.getDate() + i
                             );
                             const curStr = formatDateDDMMYYYY(curDate);
-                            if (!offMap[curStr]) offMap[curStr] = new Set();
-                            namesArr.forEach((n) => offMap[curStr].add(n));
+                            if (!map[curStr]) map[curStr] = new Set();
+                            entries.forEach((n) => map[curStr].add(n));
                         }
                     } else {
                         showToast(
@@ -1487,8 +1536,8 @@ function parseUIConfig() {
                     const d = parseDateDDMMYYYY(token);
                     if (d) {
                         const curStr = formatDateDDMMYYYY(d);
-                        if (!offMap[curStr]) offMap[curStr] = new Set();
-                        namesArr.forEach((n) => offMap[curStr].add(n));
+                        if (!map[curStr]) map[curStr] = new Set();
+                        entries.forEach((n) => map[curStr].add(n));
                     } else {
                         showToast(
                             currentLang === 'th'
@@ -1522,8 +1571,8 @@ function parseUIConfig() {
                             );
                         }
                         for (let i = start; i <= Math.min(end, numDays); i++) {
-                            if (!offMap[i]) offMap[i] = new Set();
-                            namesArr.forEach((n) => offMap[i].add(n));
+                            if (!map[i]) map[i] = new Set();
+                            entries.forEach((n) => map[i].add(n));
                         }
                     } else {
                         showToast(
@@ -1536,8 +1585,8 @@ function parseUIConfig() {
                 } else {
                     const d = parseInt(token, 10);
                     if (!isNaN(d)) {
-                        if (!offMap[d]) offMap[d] = new Set();
-                        namesArr.forEach((n) => offMap[d].add(n));
+                        if (!map[d]) map[d] = new Set();
+                        entries.forEach((n) => map[d].add(n));
                     } else {
                         showToast(
                             currentLang === 'th'
@@ -1739,10 +1788,12 @@ function parseUIConfig() {
     // Mathematical Validation (Fail-Safe) - only needs to run once per generation cycle
     if (hasQuotas) {
         let totalSlotsInMonth = 0;
+        let mayStayOpen = 0;
         for (let d = 1; d <= numDays; d++) {
             if (!noDutySet.has(d)) {
                 let dRoleSlots = getRoleSlotsForDay(d);
                 Object.keys(dRoleSlots).forEach((role) => (totalSlotsInMonth += dRoleSlots[role]));
+                mayStayOpen += nightOptional;
             }
         }
         let totalRequiredShifts = 0;
@@ -1753,8 +1804,10 @@ function parseUIConfig() {
             }
         });
 
-        if (!allowBlankDays && totalRequiredShifts !== totalSlotsInMonth) {
-            const diff = Math.abs(totalRequiredShifts - totalSlotsInMonth);
+        const tooFew = totalSlotsInMonth - mayStayOpen - totalRequiredShifts;
+        const tooMany = totalRequiredShifts - totalSlotsInMonth;
+        if (!allowBlankDays && (tooFew > 0 || tooMany > 0)) {
+            const diff = Math.max(tooFew, tooMany);
             const msgTH =
                 totalRequiredShifts < totalSlotsInMonth
                     ? `ข้อผิดพลาด: โควตารวม (${totalRequiredShifts}) แต่มีทั้งหมด ${totalSlotsInMonth} ช่อง - กรุณาเพิ่มอีก ${diff} เวรในโควตา (หรือเปิดอนุญาตเว้นว่าง)`
@@ -1807,6 +1860,7 @@ function parseUIConfig() {
         holidaySet,
         noDutySet,
         offMap,
+        shiftOffMap,
         roleBased,
         doctorRoles,
         quota,
@@ -1815,6 +1869,7 @@ function parseUIConfig() {
         specialDocs,
         specialRuleDays,
         offDutyPeriod,
+        allowHolidayPairs,
         preventLongGaps,
         balanceShifts,
         allowBlankDays,
@@ -1830,6 +1885,8 @@ function parseUIConfig() {
         afternoonSlots,
         nightSlots,
         nightCap,
+        nightOptional,
+        seniors,
         minNightShifts,
         allowExtraNightDoctor,
     };
@@ -2211,6 +2268,10 @@ function checkQuotaFeasibility(config) {
     return violations;
 }
 
+// The letter of the shift a slot belongs to, as in the `shifts` of an off row
+const shiftAt = (slotIdx, { morningSlots, afternoonSlots }) =>
+    slotIdx < morningSlots ? 'M' : slotIdx < morningSlots + afternoonSlots ? 'A' : 'N';
+
 // What each relaxed rule costs in scoreSchedule
 const RELAX_PENALTY = { conflict: 50000, dayBeforeOff: 5000, spacing: 1000, special: 1000 };
 
@@ -2221,6 +2282,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
         holidaySet,
         noDutySet,
         offMap,
+        shiftOffMap = {},
         roleBased,
         doctorRoles,
         quota,
@@ -2229,6 +2291,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
         specialDocs,
         specialRuleDays,
         offDutyPeriod,
+        allowHolidayPairs,
         preventLongGaps,
         balanceShifts,
         allowBlankDays,
@@ -2240,7 +2303,10 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
         isShiftBased,
         morningSlots,
         afternoonSlots,
+        nightSlots,
         nightCap = 0,
+        nightOptional = 0,
+        seniors = [],
         carryOver,
         periodStart,
     } = config;
@@ -2273,19 +2339,59 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
     const foesOf = new Map(
         doctors.map((doc) => [doc, new Set(doctors.filter((other) => areConflicting(doc, other)))])
     );
-    const fewestFoesFirst = [...doctors].sort((a, b) => foesOf.get(a).size - foesOf.get(b).size);
+    // The order in which the look-ahead below fills a day: the hardest to place are kept for last
+    const easiestFirst = [...doctors].sort(
+        (a, b) =>
+            foesOf.get(a).size - foesOf.get(b).size || seniors.includes(a) - seniors.includes(b)
+    );
     const anyFoes = doctors.some((doc) => foesOf.get(doc).size > 0);
 
+    // The slots of a day with a rule of their own, by index, from the role each slot asks for.
+    // senior: one a shift that only a senior takes, with roles the first one a senior's role fits.
+    // open: the last night slots, which may stay empty.
+    const slotRules = (roles) => {
+        const nightsFrom = morningSlots + afternoonSlots;
+        const nightsTo = nightsFrom + nightSlots; // an extra doctor for the minimum comes after these
+        const senior = new Set();
+        const open = new Set();
+        if (seniors.length > 0) {
+            const fits = (role) =>
+                !roleBased || seniors.some((doc) => (doctorRoles[doc] || 'Default') === role);
+            for (const [from, to] of [
+                [0, morningSlots],
+                [morningSlots, nightsFrom],
+                [nightsFrom, roles.length],
+            ])
+                if (from < to)
+                    senior.add(from + Math.max(0, roles.slice(from, to).findIndex(fits)));
+        }
+        for (let i = nightsTo - nightOptional; i < nightsTo; i++) if (!senior.has(i)) open.add(i);
+        return { senior, open };
+    };
+
+    // The slots only a senior takes, from here to the end. Their quotas have to last that long.
+    let seniorSlotsLeft = 0;
+    for (let d = 1; d <= numDays && seniors.length > 0; d++)
+        if (!noDutySet.has(d))
+            seniorSlotsLeft += slotRules(expandSlots(getRoleSlotsForDay(d))).senior.size;
+
     // Pre-calculate remaining quotas vs remaining slots for probabilistic blank spacing
+    const spreadBlanks = hasQuotas && (allowBlankDays || nightOptional > 0);
     let remainingRoleSlots = {};
     let remainingRoleQuotas = {};
-    if (allowBlankDays && hasQuotas) {
+    const remainingOpen = {}; // the part of remainingRoleSlots that may stay empty
+    if (spreadBlanks) {
         for (let d = 1; d <= numDays; d++) {
             if (!noDutySet.has(d)) {
                 let dRoleSlots = getRoleSlotsForDay(d);
                 Object.keys(dRoleSlots).forEach((role) => {
                     const key = roleBased ? role : 'Default';
                     remainingRoleSlots[key] = (remainingRoleSlots[key] || 0) + dRoleSlots[role];
+                });
+                const roles = expandSlots(dRoleSlots);
+                slotRules(roles).open.forEach((i) => {
+                    const key = roleBased ? roles[i] : 'Default';
+                    remainingOpen[key] = (remainingOpen[key] || 0) + 1;
                 });
             }
         }
@@ -2421,6 +2527,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
         }
 
         const offToday = offMap[offKeyToday] || new Set();
+        const shiftOffToday = shiftOffMap[offKeyToday] || new Set();
         const offTomorrow =
             offKeyTomorrow !== null && offMap[offKeyTomorrow] ? offMap[offKeyTomorrow] : new Set();
 
@@ -2464,6 +2571,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
         let slotsPerDay = 0;
         let dayRoleSlots = getRoleSlotsForDay(day);
         const daySlotsList = expandSlots(dayRoleSlots);
+        const { senior: seniorSlots, open: openSlots } = slotRules(daySlotsList);
         Object.values(dayRoleSlots).forEach((count) => {
             slotsPerDay += count;
         });
@@ -2495,7 +2603,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
             };
             // Back-to-back holidays (soft), including across the period boundary on day 1
             const holidayAdjacent = (doc) => {
-                if (!isHoliday) return false;
+                if (!isHoliday || allowHolidayPairs) return false;
                 if (holidaySet.has(day - 1) && (scheduleMap[day - 1] || []).includes(doc))
                     return true;
                 if (day === 1 && carryOver) {
@@ -2519,10 +2627,12 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
             // Hard rules shared by the normal pick (cascade level 1) and the special-doctor pick
             const strictOk = (doc, slotIdx, team) =>
                 pairOk(doc, slotIdx, team) && !restBroken(doc) && !holidayAdjacent(doc);
-            // Role, quota ceiling and night cap: never relaxed
+            // Role, shifts off, a senior's slot, quota ceiling and night cap: never relaxed
             const canTake = (doc, slotIdx) => {
                 if (roleBased && (doctorRoles[doc] || 'Default') !== daySlotsList[slotIdx])
                     return false;
+                if (shiftOffToday.has(shiftAt(slotIdx, config) + doc)) return false;
+                if (seniorSlots.has(slotIdx) && !seniors.includes(doc)) return false;
                 const key = getQuotaKey(doc, config);
                 if (quota[key] !== undefined && tCounts[doc] >= quota[key]) return false;
                 return !isNightCapped(doc, slotIdx);
@@ -2540,7 +2650,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
             // Who could take the slot if nobody else worked today. When it must be filled, spacing
             // bends, and the day before off too if that leaves nobody, as in the cascade below.
             const whoCould = (slotIdx) => {
-                const able = fewestFoesFirst.filter((doc) => canTake(doc, slotIdx));
+                const able = easiestFirst.filter((doc) => canTake(doc, slotIdx));
                 if (allowBlankDays) return able.filter((doc) => strictOk(doc, slotIdx, []));
                 const free = able.filter((doc) => pairOk(doc, slotIdx, []));
                 if (free.length > 0) return free;
@@ -2581,22 +2691,21 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
             // With a minimum or quotas to meet, stepping aside today can cost a duty later. Only the
             // extra passes (keepRoom) do it for everyone then, and they have to clear noWorse() to win.
             const askAll = config.keepRoom || (!floorMode && !hasQuotas);
-            // Asked of doctors without a pair too: one may be the only way to keep a pair apart later today
+            // Asked of doctors without a pair too: one may be the only way to keep a pair apart later today,
+            // or the only senior or the only one not off that shift
+            const picky = anyFoes || seniors.length > 0 || shiftOffToday.size > 0;
             const crowdsOut = (doc, slotIdx) => {
-                const asked = foesOf.get(doc).size > 0 || (anyFoes && askAll);
+                const asked = foesOf.get(doc).size > 0 || (picky && askAll);
                 const left = asked ? unfillable(doc, slotIdx) : 0;
                 return left > 0 && left > unfillable();
             };
 
             if (lockToday) {
                 const availableSpecial = specialDocs.filter((doc) => {
-                    // The slot this doctor would take: the first one of their role
-                    const ownSlot = Math.max(
-                        0,
-                        daySlotsList.indexOf(doctorRoles[doc] || 'Default')
-                    );
+                    // The slot this doctor would take: the first one open to them
+                    const ownSlot = daySlotsList.findIndex((_, i) => canTake(doc, i));
                     // Same hard rules as a normal pick
-                    return canTake(doc, ownSlot) && strictOk(doc, 0) && !crowdsOut(doc, ownSlot);
+                    return ownSlot >= 0 && strictOk(doc, 0) && !crowdsOut(doc, ownSlot);
                 });
 
                 if (availableSpecial.length > 0) {
@@ -2609,18 +2718,19 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
 
             for (let i = 0; i < slotsPerDay; i++) {
                 const reqRole = daySlotsList[i];
+                const mustFill = !allowBlankDays && !openSlots.has(i);
                 if (
                     chosenSpecial &&
                     specialRole === reqRole &&
                     !specialDoctorAssigned &&
-                    !isNightCapped(chosenSpecial, i) &&
+                    canTake(chosenSpecial, i) &&
                     strictOk(chosenSpecial, i) &&
                     !crowdsOut(chosenSpecial, i)
                 ) {
                     selected.push(chosenSpecial);
                     chosenToday.push(chosenSpecial);
                     specialDoctorAssigned = true;
-                    if (allowBlankDays && hasQuotas) {
+                    if (spreadBlanks) {
                         const targetKey = roleBased ? reqRole : 'Default';
                         if (remainingRoleSlots[targetKey] !== undefined) {
                             remainingRoleSlots[targetKey]--;
@@ -2638,7 +2748,19 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                     const roleDocs = baseRoleDocs.filter((doc) => canTake(doc, i));
                     let availableDocs = [];
                     let level = 1;
-                    const leavesRoom = (doc) => !askAll || !crowdsOut(doc, i);
+                    // A senior joins a shift that has one only while the others' duties cover the rest
+                    const seniorsSpare =
+                        seniorSlots.has(i) ||
+                        seniors.reduce(
+                            (n, doc) =>
+                                n +
+                                (quota[getQuotaKey(doc, config)] ?? Infinity) -
+                                tCounts[doc] -
+                                chosenToday.includes(doc),
+                            0
+                        ) > seniorSlotsLeft;
+                    const leavesRoom = (doc) =>
+                        (seniorsSpare || !seniors.includes(doc)) && (!askAll || !crowdsOut(doc, i));
 
                     // Cascade Level 1: Strict Constraints (Ideal Case)
                     availableDocs = roleDocs.filter(
@@ -2646,7 +2768,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                     );
 
                     // Must-Fill cascade: only runs when Allow Blank Days is OFF
-                    if (availableDocs.length === 0 && !allowBlankDays) {
+                    if (availableDocs.length === 0 && mustFill) {
                         // Cascade Level 2: Relax spacing / consecutive rules
                         level = 2;
                         availableDocs = roleDocs.filter(
@@ -2654,14 +2776,14 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                         );
                     }
 
-                    if (availableDocs.length === 0 && !allowBlankDays) {
+                    if (availableDocs.length === 0 && mustFill) {
                         // Before breaking a pair, release the held pool doctors, rested ones first
                         const free = roleDocs.filter((doc) => pairOk(doc, i) && leavesRoom(doc));
                         const rested = free.filter((doc) => strictOk(doc, i));
                         availableDocs = rested.length > 0 ? rested : free;
                     }
 
-                    if (availableDocs.length === 0 && !allowBlankDays) {
+                    if (availableDocs.length === 0 && mustFill) {
                         // Cascade Level 3: Relax conflict rules
                         level = 3;
                         availableDocs = roleDocs.filter((doc) => {
@@ -2673,7 +2795,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                         });
                     }
 
-                    if (availableDocs.length === 0 && !allowBlankDays) {
+                    if (availableDocs.length === 0 && mustFill) {
                         // Cascade Level 4: Relax Off Requests
                         level = 4;
                         availableDocs = roleDocs.filter((doc) => {
@@ -2685,7 +2807,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                         });
                     }
 
-                    if (availableDocs.length === 0 && !allowBlankDays) {
+                    if (availableDocs.length === 0 && mustFill) {
                         // Cascade Level 5: Absolute fallback (Any doctor with matching role, but not already working today)
                         level = 5;
                         availableDocs = roleDocs.filter(
@@ -2700,7 +2822,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                     // Final assignment
                     if (availableDocs.length > 0) {
                         // Probabilistically leave it blank to balance shortages across the month
-                        if (allowBlankDays && hasQuotas) {
+                        if (spreadBlanks) {
                             const targetKey = roleBased ? reqRole : 'Default';
                             const slotsLeft = remainingRoleSlots[targetKey];
                             let quotaLeft = 0;
@@ -2712,7 +2834,12 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                                 });
                             }
                             if (slotsLeft > quotaLeft && quotaLeft > 0 && randomness > 0) {
-                                const blankProb = (slotsLeft - quotaLeft) / slotsLeft;
+                                // The slots that may stay empty go first, the others share the rest
+                                const spare = slotsLeft - quotaLeft;
+                                const openLeft = remainingOpen[targetKey] || 0;
+                                const blankProb = openSlots.has(i)
+                                    ? spare / openLeft
+                                    : (spare - openLeft) / (slotsLeft - openLeft);
                                 if (rng() < blankProb * (0.8 + rng() * 0.4)) {
                                     availableDocs = []; // Force blank
                                 }
@@ -2762,7 +2889,7 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                         }
                         selected.push(chosenDoc);
                         chosenToday.push(chosenDoc);
-                        if (allowBlankDays && hasQuotas) {
+                        if (spreadBlanks) {
                             const targetKey = roleBased ? reqRole : 'Default';
                             if (remainingRoleSlots[targetKey] !== undefined) {
                                 remainingRoleSlots[targetKey]--;
@@ -2772,15 +2899,15 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                                 }
                             }
                         }
-                    } else if (baseRoleDocs.length === 0 && !allowBlankDays) {
+                    } else if (baseRoleDocs.length === 0 && mustFill) {
                         // Critical Coverage Error: no doctors mapped to this role at all
                         throw new Error(
                             `Critical Coverage Error: Day ${day} cannot be covered for role "${reqRole}". There are no doctors mapped to this role.`
                         );
                     } else {
                         // Blank day / shortage marker
-                        selected.push(SHORTAGE_MARKER);
-                        if (allowBlankDays && hasQuotas) {
+                        selected.push(openSlots.has(i) ? '-' : SHORTAGE_MARKER);
+                        if (spreadBlanks) {
                             const targetKey = roleBased ? reqRole : 'Default';
                             if (remainingRoleSlots[targetKey] !== undefined) {
                                 remainingRoleSlots[targetKey]--;
@@ -2788,6 +2915,9 @@ function generateSingleScheduleCandidate(randomness = 0, config) {
                         }
                     }
                 }
+                if (seniorSlots.has(i)) seniorSlotsLeft--;
+                if (spreadBlanks && openSlots.has(i))
+                    remainingOpen[roleBased ? reqRole : 'Default']--;
             }
 
             selected.forEach((doc, slotIdx) => {
@@ -2862,14 +2992,16 @@ function scoreSchedule(candidate) {
     const activeDocsCount = doctors.length;
     if (activeDocsCount === 0) return 0;
 
-    // 1. Heavy penalty for shortages (SHORTAGE_MARKER)
+    // 1. Heavy penalty for shortages (SHORTAGE_MARKER), less for a night slot left open as allowed
     let shortages = 0;
+    let open = 0;
     candidate.schedule.forEach((day) => {
         day.selectedDocs.forEach((docObj) => {
             if (docObj.name === SHORTAGE_MARKER) shortages++;
+            else if (docObj.name === '-' && !day.isNoDuty) open++;
         });
     });
-    score -= shortages * 15000;
+    score -= shortages * 15000 + open * 10000;
 
     // 1b. The night floor is the heaviest single term, though three relaxed conflicts outweigh one shift.
     const floor = candidate.config?.minNightShifts || 0;
@@ -3208,13 +3340,15 @@ async function runScheduleOnce() {
         bestCandidate = baseline;
         bestScore = scoreSchedule(baseline);
 
-        // 2. Search alternative spaces via randomized greedy trials (300 iterations). A forbidden pair
-        // under quotas or a minimum gets 101 more that keep room for the rest of the day (crowdsOut).
+        // 2. Search alternative spaces via randomized greedy trials (300 iterations). A forbidden pair,
+        // seniors or shifts off, under quotas or a minimum, get 101 more that keep room for the rest of
+        // the day (crowdsOut).
         const floor = config.minNightShifts;
-        const hasPair = doctors.some((a) =>
-            doctors.some((b) => a !== b && config.areConflicting(a, b))
-        );
-        const extra = hasPair && (config.hasQuotas || floor > 0) ? 101 : 0;
+        const picky =
+            config.seniors.length > 0 ||
+            Object.keys(config.shiftOffMap).length > 0 ||
+            doctors.some((a) => doctors.some((b) => a !== b && config.areConflicting(a, b)));
+        const extra = picky && (config.hasQuotas || floor > 0) ? 101 : 0;
         const roomy = { ...config, keepRoom: true };
         const iterations = 300 + extra;
         const batchSize = 30; // Yield after every 30
@@ -3903,6 +4037,10 @@ function validateEdits(config, edits) {
     const orig = (d) => (rows[d - 1] ? rows[d - 1].selectedDocs.map((s) => s && s.name) : []);
     const sim = (d) => orig(d).map((n, i) => (`${d}:${i}` in overlay ? overlay[`${d}:${i}`] : n));
     const isShift = !!config.isShiftBased;
+    const shiftName = (slot) =>
+        translations[currentLang][
+            { M: 'shiftMorning', A: 'shiftAfternoon', N: 'shiftNight' }[shiftAt(slot, config)]
+        ];
     const morning = config.morningSlots || 0;
     const nightStart = morning + (config.afternoonSlots || 0);
     const holidaySet = config.holidaySet || new Set();
@@ -3915,6 +4053,7 @@ function validateEdits(config, edits) {
         return `${p(dt.getDate())}/${p(dt.getMonth() + 1)}/${dt.getFullYear()}`;
     };
     const offOn = (d) => (d >= 1 && d <= rows.length && offMap[dateKey(d)]) || new Set();
+    const shiftOffOn = (d) => (config.shiftOffMap && config.shiftOffMap[dateKey(d)]) || new Set();
 
     for (const { day, slotIndex, doc } of edits) {
         const row = rows[day - 1];
@@ -3935,6 +4074,8 @@ function validateEdits(config, edits) {
         if (offOn(day).has(doc)) return fail('off', 'off', { doc, day });
         if ((!isShift || isNight) && offOn(day + 1).has(doc))
             return fail('off', 'off', { doc, day: day + 1 });
+        if (shiftOffOn(day).has(shiftAt(slotIndex, config) + doc))
+            return fail('shiftOff', 'shiftOff', { doc, day, shift: shiftName(slotIndex) });
 
         const carried = (config.carryOver && config.carryOver.dutiesByDoctor[doc]) || [];
         for (let k = 1; k < gap; k++) {
@@ -3946,13 +4087,14 @@ function validateEdits(config, edits) {
                 return fail('rest', 'restCarried', { doc, date: duty.date });
         }
 
-        if (holidaySet.has(day) && holidaySet.has(day - 1) && sim(day - 1).includes(doc))
+        const apart = holidaySet.has(day) && !config.allowHolidayPairs;
+        if (apart && holidaySet.has(day - 1) && sim(day - 1).includes(doc))
             return fail('holiday', 'holidayPrev', { doc });
-        if (holidaySet.has(day) && holidaySet.has(day + 1) && sim(day + 1).includes(doc))
+        if (apart && holidaySet.has(day + 1) && sim(day + 1).includes(doc))
             return fail('holiday', 'holidayNext', { doc });
         if (
             day === 1 &&
-            holidaySet.has(1) &&
+            apart &&
             carried.some((x) => x.holiday && dayDiff(x.date, config.periodStart) === 1)
         )
             return fail('holiday', 'holidayCarried', { doc });
@@ -4000,6 +4142,17 @@ function validateEdits(config, edits) {
                 return fail('nightCap', 'nightCap', { doc, cap: config.nightCap });
         }
     }
+
+    // A shift with someone on it has a senior or shows it is short: no edit may end that
+    const seniors = config.seniors || [];
+    const noSenior = (team) =>
+        team.some(isReal) && !team.some((n) => n === SHORTAGE_MARKER || seniors.includes(n));
+    if (seniors.length > 0)
+        for (const { day, slotIndex } of edits) {
+            const inShift = (_, i) => shiftAt(i, config) === shiftAt(slotIndex, config);
+            if (noSenior(sim(day).filter(inShift)) && !noSenior(orig(day).filter(inShift)))
+                return fail('senior', 'senior', { day, shift: shiftName(slotIndex) });
+        }
 
     // Floor: a doctor who loses duties may not end below the night floor. One already below it
     // is not made the cause of this edit's failure.
@@ -5726,6 +5879,8 @@ function getCurrentConfig() {
             inputAfternoonSlots: document.getElementById('inputAfternoonSlots')?.value || '1',
             inputNightSlots: document.getElementById('inputNightSlots')?.value || '1',
             inputNightCap: document.getElementById('inputNightCap')?.value || '0',
+            inputNightOptional: document.getElementById('inputNightOptional')?.value || '0',
+            inputSeniorDocs: document.getElementById('inputSeniorDocs')?.value || '',
         },
         checkboxes: {
             chkCustomDateRange: document.getElementById('chkCustomDateRange')?.checked || false,
@@ -5733,6 +5888,7 @@ function getCurrentConfig() {
             chkPreventLongGaps: document.getElementById('chkPreventLongGaps')?.checked || false,
             chkBalanceShifts: document.getElementById('chkBalanceShifts')?.checked || false,
             chkAllowBlankDays: document.getElementById('chkAllowBlankDays')?.checked || false,
+            chkAllowHolidayPairs: document.getElementById('chkAllowHolidayPairs')?.checked || false,
             chkUseSpecialRule: document.getElementById('chkUseSpecialRule')?.checked || false,
             chkSoftAlternate: document.getElementById('chkSoftAlternate')?.checked ?? true,
             chkShiftBased: document.getElementById('chkShiftBased')?.checked || false,
@@ -5831,6 +5987,13 @@ function sanitizeConfig(raw) {
     const roster = config.doctors || doctors; // a file without a list keeps the current one
     const unknownOff = new Set();
     if (raw.offData != null) {
+        // Taken for a whole day off, or left out, it would change the roster without a word
+        const odd = raw.offData.find((r) => r?.shifts && !OFF_SHIFTS.includes(r.shifts));
+        if (odd)
+            return {
+                ok: false,
+                error: `offData shifts must be one of ${OFF_SHIFTS.join(', ')}, not ${JSON.stringify(odd.shifts)}`,
+            };
         config.offData = withIds(raw.offData).map((r) => ({
             id: r.id,
             date: scalar(r.date),
@@ -5842,6 +6005,7 @@ function sanitizeConfig(raw) {
                           .filter((n) => n && (roster.includes(n) || !unknownOff.add(n)))
                           .join(', ')
                     : '',
+            ...(r.shifts && { shifts: r.shifts }), // last, as in a row made on the page: the seed reads the order
         }));
     }
     if (raw.extraSlotsData != null) {
@@ -6055,6 +6219,17 @@ function applyConfig(config) {
     if (inputNightCapEl && (!config.inputs || !Object.hasOwn(config.inputs, 'inputNightCap'))) {
         inputNightCapEl.value = '0';
     }
+    // The fork's rules are off in a file that does not name them
+    for (const [id, none] of [
+        ['inputNightOptional', '0'],
+        ['inputSeniorDocs', ''],
+    ]) {
+        const el = document.getElementById(id);
+        if (el && !Object.hasOwn(config.inputs || {}, id)) el.value = none;
+    }
+    const allowPairsEl = document.getElementById('chkAllowHolidayPairs');
+    if (allowPairsEl && !Object.hasOwn(config.checkboxes || {}, 'chkAllowHolidayPairs'))
+        allowPairsEl.checked = false;
 
     // Explicitly trigger the custom date range toggle logic
     const chkCustom = document.getElementById('chkCustomDateRange');

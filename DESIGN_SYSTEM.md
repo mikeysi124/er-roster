@@ -125,6 +125,12 @@ In the settings column, under the default slot count: `#inputMinNightShifts` (nu
 Both sit in a ruled block with a `.hint` line; reuse `.field-label`, `.hint` and the
 `accent-duty` checkbox. No new colour.
 
+## Shift rule controls
+
+In 3-shift mode an off row wraps onto three lines: the date, then the names and the delete button,
+then a plain `select` of the shifts the row covers. Seniors are picked with the same checkbox chips
+as the locked doctors (`renderDocsCheckboxList`), under the shift counts. No new colour.
+
 ## Floor plan note
 
 `#floorPlanNote` sits above the coverage band: 11px medium `ink-2` text, hidden unless a

@@ -282,6 +282,42 @@ const runRoster = (cfg, breakApp) =>
         assert.strictEqual(broken.code, 1);
     });
 
+    await test('run-roster.js checks the shifts off and the seniors on its own', async () => {
+        const cfg = shiftConfig({
+            offData: [
+                { id: 1, date: '1-28', names: 'A', shifts: 'MN' },
+                { id: 2, date: '3', names: 'B, C, D, E, F' },
+            ],
+            inputs: { inputSeniorDocs: 'A, B, C', inputNightSlots: '2', inputNightOptional: '1' },
+            checkboxes: { chkAllowHolidayPairs: true, chkRoleBased: false },
+        });
+        // The app without one of the rules, while its page and the file still ask for it
+        const without = (rule) => `(() => {
+            const real = parseUIConfig;
+            parseUIConfig = () => Object.assign(real(), ${JSON.stringify(rule)});
+        })()`;
+        const misspelt = { ...cfg, inputs: { ...cfg.inputs, inputSeniorDocs: 'A, B, c' } };
+        const [good, noShifts, noSeniors, unknown] = await Promise.all([
+            runRoster(cfg),
+            runRoster(cfg, without({ shiftOffMap: {} })),
+            runRoster(cfg, without({ seniors: [] })),
+            runRoster(misspelt),
+        ]);
+        assert.strictEqual(good.code, 0, good.out.slice(-300));
+        // Only A is there on the 3rd, for the afternoon, and nobody has the night before a day off.
+        // One of the two nights may stay empty.
+        assert.match(good.out, /\n 2 Mon .* \| ขาด -\n 3 Tue {2}\| ขาด \| A \| ขาด -\n/);
+        assert.match(good.out, /ช่องขาดคน 3 · ดึกที่ปล่อยว่าง 2 · /);
+        assert.strictEqual(noShifts.code, 1);
+        assert.match(noShifts.out, /A ลงเวรเช้าที่ขอไม่ลง \d+\n/);
+        assert.match(noShifts.out, /A ลงเวรดึกที่ขอไม่ลง \d+\n/);
+        assert.doesNotMatch(noShifts.out, /A ลงเวรบ่ายที่ขอไม่ลง/);
+        assert.strictEqual(noSeniors.code, 1);
+        assert.match(noSeniors.out, /เวร(เช้า|บ่าย|ดึก)ไม่มีรุ่นพี่ \d+\n/);
+        assert.strictEqual(unknown.code, 1);
+        assert.match(unknown.out, /รุ่นพี่มีชื่อ c ที่ไม่อยู่ในรายชื่อ/);
+    });
+
     await test('run-roster.js says why the app refused a file', async () => {
         const march = shiftConfig({ inputs: { inputMonth: '3' } });
         const refused = await runRoster({ ...march, realDays });

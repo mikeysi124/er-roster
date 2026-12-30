@@ -129,13 +129,15 @@ During standard selection (Cascade Level 1), the solver filters out doctors usin
 1.  **Hard Quota Cap**: If `tCounts[doc] >= quota`, the doctor is excluded.
 2.  **Role Isolation**: If the slot is designated for role `R2`, only doctors mapped to `R2` are allowed.
 3.  **Double Shift Rule**: A doctor already assigned to a slot on `day` cannot be assigned to another slot on the same `day`.
-4.  **Off Requests**: Excludes doctors who requested `day` off. Under standard mode, it also excludes doctors who requested `day + 1` off. Under Shift-Based mode, the day-before-off rule only applies to **Night shift slots** (a doctor with an off request tomorrow may still work Morning and Afternoon slots today).
+4.  **Off Requests**: Excludes doctors who requested `day` off. Under standard mode, it also excludes doctors who requested `day + 1` off. Under Shift-Based mode, the day-before-off rule only applies to **Night shift slots** (a doctor with an off request tomorrow may still work Morning and Afternoon slots today). A row with `shifts` (Shift-Based mode, er-roster fork) goes to `shiftOffMap` instead and excludes its doctors from those shifts of `day` only, at every cascade level.
 5.  **Night-to-Morning Spacing (Shift-Based Mode)**: Under Shift-Based mode, a doctor assigned to any Night shift slot on `day - 1` is strictly excluded from all Morning shift slots on `day`.
 6.  **Rest Gap (`restBroken`)**: Excludes a doctor who worked on any of the previous `offDutyPeriod - 1` days. The UI value is 0-based (section 11): gap 0 = no rest, 1 = no duty the day after a duty (`offDutyPeriod` 2), and so on. The look-back also reads the carry-over (section 8) on every day the gap still reaches.
-7.  **Holiday Spacing (`holidayAdjacent`)**: If `day` is a holiday/weekend, excludes doctors who worked on the immediately preceding holiday/weekend day (including across the period boundary on day 1).
+7.  **Holiday Spacing (`holidayAdjacent`)**: If `day` is a holiday/weekend, excludes doctors who worked on the immediately preceding holiday/weekend day (including across the period boundary on day 1). Off when `chkAllowHolidayPairs` is on.
 8.  **Special-pool hold**: On a locked day, other special-pool doctors are held back for the locked pick.
 9.  **Conflict List**: Excludes doctor `A` if doctor `B` is already scheduled on the same day and `A` is in `B`'s conflict list.
-10. **Room for the Rest of the Day (`crowdsOut`)**: Excludes a doctor if taking this slot would leave more of the day's open slots empty than a greedy fill from the same point does. `unfillable` runs both fills in slot order, doctors with the fewest conflicts first, and never goes back on a choice, so it can miss a way out even with a single pair: a slot counts when everyone who could take it is already in the plan, conflicts with someone in it or, with blanks allowed, is held back by the lock. As soon as the roster has one conflict pair, every doctor is tested, with or without a conflict of their own: a doctor without one can still be the only person able to take the night. With quotas or a night floor, stepping aside today can cost a required shift later, so the first 301 passes skip the test for the normal pick and apply it only to locked doctors who have a conflict. The 101 `keepRoom` passes test everyone. One of them wins only with a higher score than the best roster so far and no higher total of pairs on duty together, empty slots or duties short of the quotas or the minimum (`noWorse`), because the score alone can trade one for another. These are totals before manual edits are put back: a duty can still move from one doctor to another, and every other relaxed rule counts only in the score.
+10. **Room for the Rest of the Day (`crowdsOut`)**: Excludes a doctor if taking this slot would leave more of the day's open slots empty than a greedy fill from the same point does. `unfillable` runs both fills in slot order, doctors with the fewest conflicts first and seniors last, and never goes back on a choice, so it can miss a way out even with a single pair: a slot counts when everyone who could take it is already in the plan, conflicts with someone in it or, with blanks allowed, is held back by the lock. As soon as the roster has one conflict pair, seniors or a shift off that day, every doctor is tested, with or without a conflict of their own: a doctor without one can still be the only person able to take the night. With quotas or a night floor, stepping aside today can cost a required shift later, so the first 301 passes skip the test for the normal pick and apply it only to locked doctors who have a conflict. The 101 `keepRoom` passes test everyone. One of them wins only with a higher score than the best roster so far and no higher total of pairs on duty together, empty slots or duties short of the quotas or the minimum (`noWorse`), because the score alone can trade one for another. These are totals before manual edits are put back: a duty can still move from one doctor to another, and every other relaxed rule counts only in the score.
+11. **Seniors (Shift-Based Mode, er-roster fork)**: `slotRules` keeps one slot of each shift for a doctor in `seniors`: the first one, or with roles the first whose role a senior has. No senior free leaves that slot `ขาดคน`. Under quotas a senior takes any other slot only while the seniors' remaining duties outnumber the senior slots still to come (`seniorSlotsLeft`), otherwise a few seniors run out before the month does.
+12. **Nights That May Stay Empty (Shift-Based Mode, er-roster fork)**: the last `nightOptional` night slots, except a senior's and the extra one of the night floor. The cascade does not run for them, and with nobody free they become `-`. When the quotas leave slots over, the seeded blanks go to these first and only the rest is spread over the other slots.
 
 #### B. The Must-Fill Cascade (Fallback Levels)
 If all doctors are filtered out and the slot is empty:
@@ -170,14 +172,15 @@ Levels 1 to 5 are cumulative; each one drops one more rule from the previous lev
     3.  **Uniqueness**: A doctor will never work two slots on the same day.
     4.  **Requested Day Off**: A doctor is never assigned on a day they asked off.
     5.  **Night-to-Morning Spacing (Shift-Based Mode)**: A doctor on a Night slot on Day $d-1$ never works a Morning slot on Day $d$.
+    6.  **Shifts Off, Seniors and Night Cap (Shift-Based Mode)**: A doctor never works a shift they are off, and a senior's slot never goes to anyone else.
 
 **Special (locked) doctor pick**: on a locked day the special doctor is chosen from `specialDocs` using the same `strictOk` hard rules as a normal pick (including the rest gap; plus quota and `crowdsOut`), not by bypassing them. If no special doctor passes, the slot falls through to the normal pick and cascade. Doctors removed from the app are removed from the lock pool.
 
-10. **Heuristic Workload Balancing (`balanceShifts`)**: When enabled, the sorting of candidate doctors dynamically prioritizes those with the lowest shift counts (total, workday, or holiday) by resolving any non-zero workload difference during candidate generation (the `0.4` tolerance is used only by the `preventLongGaps` last-worked comparison). This ensures tighter, more balanced shift allocation across the pool.
-11. **Quota Density Sorting Heuristic**: To prevent late-month shortages for doctors with off requests, the sorting of candidate doctors dynamically prioritizes doctors with higher **Quota Density**:
+13. **Heuristic Workload Balancing (`balanceShifts`)**: When enabled, the sorting of candidate doctors dynamically prioritizes those with the lowest shift counts (total, workday, or holiday) by resolving any non-zero workload difference during candidate generation (the `0.4` tolerance is used only by the `preventLongGaps` last-worked comparison). This ensures tighter, more balanced shift allocation across the pool.
+14. **Quota Density Sorting Heuristic**: To prevent late-month shortages for doctors with off requests, the sorting of candidate doctors dynamically prioritizes doctors with higher **Quota Density**:
     $$\text{Quota Density} = \frac{\text{Remaining Quota}}{\text{Remaining Available Days}}$$
     Where $\text{Remaining Quota} = \text{Quota} - tCounts[doc]$ and $\text{Remaining Available Days}$ is the number of remaining days in the schedule timeline where the doctor has no off requests. This ensures doctors with a more constrained availability are scheduled on their available days first, preserving doctors with wider availability to cover dates where others are off. The remaining-availability counts come from a per-candidate cache (section 10).
-12. **Candidate ranking order (`sortDoctors`)**: (0) night floor, when active (section 5); (1) quota fulfilment and quota density; then, with `balanceShifts`, holiday or workday count and total count (each plus seeded noise); then, with `preventLongGaps`, the least recently worked; finally the noise alone.
+15. **Candidate ranking order (`sortDoctors`)**: (0) night floor, when active (section 5); (1) quota fulfilment and quota density; then, with `balanceShifts`, holiday or workday count and total count (each plus seeded noise); then, with `preventLongGaps`, the least recently worked; finally the noise alone.
 
 ---
 
@@ -185,12 +188,13 @@ Levels 1 to 5 are cumulative; each one drops one more rule from the previous lev
 
 Once a candidate schedule is built, the solver evaluates its quality by calculating a **Penalty Score**. 
 
-$$Penalty = (S \times 15000) + (F \times 100000) + R + (G \times 80) + (\sigma_{total} \times 600) + (\sigma_{holiday} \times 1200) + (\sigma_{workday} \times 300) + V_{shift} + W + P$$
+$$Penalty = (S \times 15000) + (O \times 10000) + (F \times 100000) + R + (G \times 80) + (\sigma_{total} \times 600) + (\sigma_{holiday} \times 1200) + (\sigma_{workday} \times 300) + V_{shift} + W + P$$
 
 `scoreSchedule` returns the negative of this penalty, so a **higher** returned score (closer to 0) is better.
 
 Where:
 *   **$S$ (Shortages)**: Number of unfilled slots (`ขาดคน`), 15000 each.
+*   **$O$ (Open nights)**: Night slots left empty as `nightOptional` allows (`-`), 10000 each.
 *   **$F$ (Floor shortfall)**: Total missing shifts below the night floor across all doctors (section 5), 100000 each, the heaviest single term. Several lighter ones can still outweigh it: three relaxed conflicts cost 150000.
 *   **$R$ (Relaxation penalties)**: Per recorded relaxation: `conflict` 50000, `dayBeforeOff` 5000, `spacing` 1000, `special` 1000 (section 7).
 *   **$G$ (Gap Spacing Violations)**: For each pair of consecutive duties of a doctor closer than the internal `offDutyPeriod`, `(offDutyPeriod - gap) x 80`.
@@ -439,8 +443,8 @@ Here is a detailed breakdown of the functions in `app.js`:
 
 #### `importConfigJSON(event)`
 *   **Responsibility**: Processes an imported JSON file.
-*   **Validation**: Verifies that the JSON contains valid arrays for `doctors`, `offData`, and `extraSlotsData` to prevent crashes. Names in `offData` are cleaned the same way as the doctor list; a name that is not in the list is dropped and shown in a warning after the run. `realDays` is checked strictly: each key one of the 6 days before the file's period as `YYYY-MM-DD`, each value `null` or a list of duties with a name, a `type` of `night` or `duty` and a true/false `holiday`, a doctor at most once per type; anything else rejects the file. A day left out counts as `null`.
-*   **Versioning**: Exports carry `configVersion: 2`. A file without it (version 1) stored Off Duty Period 1-based; the importer subtracts one (floor 0) so the 0-based UI shows the same real gap. A file without `inputMinNightShifts` sets the floor to 0 so older configs keep their legacy behaviour.
+*   **Validation**: Verifies that the JSON contains valid arrays for `doctors`, `offData`, and `extraSlotsData` to prevent crashes. Names in `offData` are cleaned the same way as the doctor list; a name that is not in the list is dropped and shown in a warning after the run. A `shifts` value other than `M`, `A`, `N`, `AN`, `MN` or `MA` rejects the file. `realDays` is checked strictly: each key one of the 6 days before the file's period as `YYYY-MM-DD`, each value `null` or a list of duties with a name, a `type` of `night` or `duty` and a true/false `holiday`, a doctor at most once per type; anything else rejects the file. A day left out counts as `null`.
+*   **Versioning**: Exports carry `configVersion: 2`. A file without it (version 1) stored Off Duty Period 1-based; the importer subtracts one (floor 0) so the 0-based UI shows the same real gap. A file without `inputMinNightShifts` sets the floor to 0 so older configs keep their legacy behaviour. The fork's night cap and shift rules are off in a file that does not name them.
 *   **Overrides**: Imported `manualOverrides` are held in `pendingOverrides`, and `realDays` in `pendingDays`, and adopted only when the next solver run commits; the overrides are then re-validated (see the override pipeline below).
 *   **Syncing**: Restores variables, fills in input fields and checkboxes, triggers layout redrawing, and runs the solver.
 
@@ -478,11 +482,14 @@ Every way of editing a slot (cell dropdown, drag/drop, person view, mobile sheet
 2.  `conflict`: the doctor conflicts with someone else on that day.
 3.  `role`: (role-based) the doctor's role does not match the slot's role.
 4.  `off`: the doctor requested that day off (or, in standard mode and for night slots in shift mode, the next day).
-5.  `rest`: another duty within `offDutyPeriod - 1` days before or after, including carried-in duties near the start of the period.
-6.  `holiday`: consecutive holiday/weekend duty, previous, next, or carried in.
-7.  `nightToMorning`: (shift mode) a night slot followed by a morning slot the next day, in either direction.
-8.  `quota`: the doctor would exceed their quota.
-9.  `floor`: a doctor who was at or above the night floor would drop below it by losing a duty. A doctor already below the floor is not blamed for the edit.
+5.  `shiftOff`: the doctor is off that shift of the day.
+6.  `rest`: another duty within `offDutyPeriod - 1` days before or after, including carried-in duties near the start of the period.
+7.  `holiday`: consecutive holiday/weekend duty, previous, next, or carried in.
+8.  `nightToMorning`: (shift mode) a night slot followed by a morning slot the next day, in either direction.
+9.  `quota`: the doctor would exceed their quota.
+10. `nightCap`: the doctor would exceed the night cap.
+11. `senior`: the edit would leave a shift with people but neither a senior nor a `ขาดคน` slot.
+12. `floor`: a doctor who was at or above the night floor would drop below it by losing a duty. A doctor already below the floor is not blamed for the edit.
 
 A rejection shows a translated toast (Thai/English) of the form `Cannot edit (<rule>): <detail>`, built from the `editReason_*` and `editDetail_*` keys in `translations.js`.
 

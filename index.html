@@ -693,6 +693,21 @@
                     </div>
                     <div class="flex items-center justify-between p-2">
                         <div>
+                            <h4 class="font-bold text-ink dark:text-slate-200" id="lblHolidayPairs" data-i18n="ruleHolidayPairs">
+                                อนุญาตเวรวันหยุดติดกัน</h4>
+                            <p class="text-[13px] text-ink-2 dark:text-slate-400 mt-1" data-i18n="ruleHolidayPairsDesc">
+                                ปกติคนที่อยู่เวรวันหยุดจะไม่ได้เวรวันหยุดที่ติดกัน เช่น เสาร์กับอาทิตย์ เปิดแล้วลงติดกันได้</p>
+                        </div>
+                        <div
+                            class="relative inline-block w-12 mr-2 align-middle select-none transition duration-200 ease-in font-sans">
+                            <input type="checkbox" id="chkAllowHolidayPairs" aria-labelledby="lblHolidayPairs"
+                                class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white dark:bg-sheet-dark border-4 dark:border-rule-dark appearance-none cursor-pointer" />
+                            <label for="chkAllowHolidayPairs"
+                                class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 dark:bg-slate-700 cursor-pointer"></label>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between p-2">
+                        <div>
                             <h4 class="font-bold text-ink dark:text-slate-200" id="lblBalance" data-i18n="ruleBalance">
                                 เฉลี่ยภาระงานของแพทย์ (Balance Workload)</h4>
                             <p class="text-[13px] text-ink-2 dark:text-slate-400 mt-1" data-i18n="ruleBalanceDesc">
@@ -767,6 +782,19 @@
                         <div class="flex items-center justify-between gap-3">
                             <label for="inputNightCap" class="text-[11px] font-bold text-slate-600 dark:text-slate-400" data-i18n="nightCapLabel">เวรดึกสูงสุดต่อคน<span class="block font-normal" data-i18n="nightCapHint">0 = ไม่จำกัด</span></label>
                             <input type="number" id="inputNightCap" value="0" min="0" max="90" class="w-16 shrink-0 bg-white dark:bg-night border border-rule dark:border-rule-dark rounded-[3px] px-2 py-1.5 text-[12px] outline-none text-center font-medium text-ink dark:text-slate-100 focus:border-duty focus:ring-1 focus:ring-duty">
+                        </div>
+                        <div class="flex items-center justify-between gap-3">
+                            <label for="inputNightOptional" class="text-[11px] font-bold text-slate-600 dark:text-slate-400"><span data-i18n="nightOptionalLabel">เวรดึกที่ว่างได้ต่อคืน</span><span class="block font-normal" data-i18n="nightOptionalHint">0 = ต้องครบทุกคืน</span></label>
+                            <input type="number" id="inputNightOptional" value="0" min="0" max="9" class="w-16 shrink-0 bg-white dark:bg-night border border-rule dark:border-rule-dark rounded-[3px] px-2 py-1.5 text-[12px] outline-none text-center font-medium text-ink dark:text-slate-100 focus:border-duty focus:ring-1 focus:ring-duty">
+                        </div>
+                        <div role="group" aria-labelledby="lblSeniorDocs" aria-describedby="hintSeniorDocs">
+                            <p id="lblSeniorDocs" class="text-[11px] font-bold text-slate-600 dark:text-slate-400" data-i18n="seniorDocsLabel">รุ่นพี่</p>
+                            <p id="hintSeniorDocs" class="text-[11px] text-slate-600 dark:text-slate-400 mb-2" data-i18n="seniorDocsHint">ทุกผลัดมีคนที่ติ๊กอย่างน้อย 1 คน ไม่ติ๊ก = ไม่ใช้กฎ</p>
+                            <div id="seniorDocsCheckboxList"
+                                class="flex flex-wrap gap-2 p-3 bg-white dark:bg-night border border-rule dark:border-rule-dark rounded-md max-h-40 overflow-y-auto custom-scrollbar">
+                                <!-- Rendered dynamically -->
+                            </div>
+                            <input type="text" id="inputSeniorDocs" class="hidden">
                         </div>
                     </div>
                     <div class="flex items-center justify-between p-2">
@@ -1223,7 +1251,7 @@
                             <span data-i18n="manualSection4Title">4. วันหยุดและวันพัก (Off Requests)</span>
                         </h4>
                         <p class="text-ink-2 dark:text-slate-300 text-[13px]" data-i18n-html="manualSection4Body">
-                            ระบบจัดเวรหลีกเลี่ยงวันที่ขอหยุด วันก่อนวันขอหยุด วันหยุดติดกัน และเว้นระยะพักเวรตามที่ตั้งไว้ เมื่อมีแพทย์เพียงพอ ระยะพักเวรนับจาก 0: 0 = ไม่เว้น, 1 = เว้น 1 วันหลังอยู่เวร ไฟล์ที่ส่งออกไว้ก่อนหน้านี้จะถูกแปลงให้อัตโนมัติ หากปิด Allow Blank Days และไม่มีใครว่างแล้ว ระบบอาจลดวันหยุดติดกัน หรือวันก่อนวันขอหยุดลง และลดระยะพักเวรได้เฉพาะเมื่อตั้งขั้นต่ำเวรต่อคนเป็น 0 เพื่อให้ช่องเวรไม่ว่าง แต่จะไม่จัดแพทย์ลงในวันที่ขอหยุดจริง ทุกครั้งที่ผ่อนปรนจะถูกหักคะแนนและแสดงรายวันในแผง "เงื่อนไขที่ต้องผ่อนปรน" พร้อมจำนวนในข้อความแจ้งสำเร็จ เมื่อใช้ขั้นต่ำเวรต่อคน (มากกว่า 0) ระบบจะไม่ลดระยะพักเวรเลย หากช่องใดเติมไม่ได้โดยไม่ผิดกฎนี้ ระบบจะปฏิเสธและบอกวันที่ติดปัญหา กรอกวันขอหยุดได้เป็นวันเดียว เช่น <code>5</code> เป็นรายการ เช่น <code>3,7</code> หรือเป็นช่วง เช่น <code>2-5</code> ในโหมดช่วงวันที่กำหนดเองให้กรอก <code>25/02/2026-04/03/2026</code> ระบบจะเตือนเมื่อการแก้ตารางไปชนวันขอหยุด ทั้งแบบช่วง แบบรายการ และวันที่ในช่วงกำหนดเอง
+                            ระบบจัดเวรหลีกเลี่ยงวันที่ขอหยุด วันก่อนวันขอหยุด วันหยุดติดกัน และเว้นระยะพักเวรตามที่ตั้งไว้ เมื่อมีแพทย์เพียงพอ ระยะพักเวรนับจาก 0: 0 = ไม่เว้น, 1 = เว้น 1 วันหลังอยู่เวร ไฟล์ที่ส่งออกไว้ก่อนหน้านี้จะถูกแปลงให้อัตโนมัติ หากปิด Allow Blank Days และไม่มีใครว่างแล้ว ระบบอาจลดวันหยุดติดกัน หรือวันก่อนวันขอหยุดลง และลดระยะพักเวรได้เฉพาะเมื่อตั้งขั้นต่ำเวรต่อคนเป็น 0 เพื่อให้ช่องเวรไม่ว่าง แต่จะไม่จัดแพทย์ลงในวันที่ขอหยุดจริง ทุกครั้งที่ผ่อนปรนจะถูกหักคะแนนและแสดงรายวันในแผง "เงื่อนไขที่ต้องผ่อนปรน" พร้อมจำนวนในข้อความแจ้งสำเร็จ เมื่อใช้ขั้นต่ำเวรต่อคน (มากกว่า 0) ระบบจะไม่ลดระยะพักเวรเลย หากช่องใดเติมไม่ได้โดยไม่ผิดกฎนี้ ระบบจะปฏิเสธและบอกวันที่ติดปัญหา กรอกวันขอหยุดได้เป็นวันเดียว เช่น <code>5</code> เป็นรายการ เช่น <code>3,7</code> หรือเป็นช่วง เช่น <code>2-5</code> ในโหมดช่วงวันที่กำหนดเองให้กรอก <code>25/02/2026-04/03/2026</code> ระบบจะเตือนเมื่อการแก้ตารางไปชนวันขอหยุด ทั้งแบบช่วง แบบรายการ และวันที่ในช่วงกำหนดเอง ถ้าคนไม่พอในวันหยุดยาว เปิด "อนุญาตเวรวันหยุดติดกัน" ในเงื่อนไขขั้นสูงได้
                         </p>
                     </div>
                     <!-- Section 5 -->
@@ -1234,7 +1262,7 @@
                             <span data-i18n="manualSection5Title">5. การแก้ไข ย้อนกลับ และตรวจสอบตาราง</span>
                         </h4>
                         <p class="text-ink-2 dark:text-slate-300 text-[13px]" data-i18n-html="manualSection5Body">
-                            ลากและวาง (Drag & Drop) ชื่อแพทย์ในตาราง ปฏิทิน และมุมมองบุคคลเพื่อสลับตัวด้วยตนเอง หรือเลือกจากเมนูและแผ่นเลือกบนมือถือ ทุกการแก้ไข (รวมถึงรีเซ็ตกลับเป็นค่าอัตโนมัติ) จะถูกตรวจก่อนบันทึก ได้แก่ ชื่อซ้ำ คู่ขัดแย้ง บทบาท วันขอหยุด ระยะพักเวร วันหยุดติดกัน เวรดึกต่อเช้า โควตา และขั้นต่ำเวรต่อคน หากผิดกฎ ระบบจะไม่เปลี่ยนตารางและแจ้งเหตุผลในข้อความ การลากสลับจะตรวจผลลัพธ์สุดท้ายของทั้งการสลับ เมื่อสร้างตารางใหม่ นำเข้าไฟล์ หรือย้อนกลับ ระบบจะตรวจการแก้ไขเก่าอีกครั้ง รายการที่ใช้ไม่ได้แล้วจะถูกตัดออกพร้อมข้อความเดียว แผง "เงื่อนไขที่ต้องผ่อนปรน" เหนือตารางแสดงเฉพาะกฎที่ผ่อนปรนในการจัดอัตโนมัติ สถิติและป้ายเตือนอัปเดตทันที กดปุ่มย้อนกลับ (Undo) ที่แถบเครื่องมือเหนือตาราง (ปรากฏหลังแก้ไข) หรือ <b>Ctrl+Z</b> เพื่อย้อนการแก้ไขทั้งหมด รวมถึงการสลับด้วยการลาก (ถ้าเคอร์เซอร์อยู่ในช่องพิมพ์ Ctrl+Z จะย้อนข้อความตามปกติ) เมื่อเปลี่ยนเดือน ปี หรือช่วงวันที่ การแก้ไขด้วยตนเองจะถูกล้างอัตโนมัติและมีข้อความแจ้งเตือน ส่วนการลบแพทย์ (เช่น ด้วย Backspace) ไม่สามารถย้อนกลับได้
+                            ลากและวาง (Drag & Drop) ชื่อแพทย์ในตาราง ปฏิทิน และมุมมองบุคคลเพื่อสลับตัวด้วยตนเอง หรือเลือกจากเมนูและแผ่นเลือกบนมือถือ ทุกการแก้ไข (รวมถึงรีเซ็ตกลับเป็นค่าอัตโนมัติ) จะถูกตรวจก่อนบันทึก ได้แก่ ชื่อซ้ำ คู่ขัดแย้ง บทบาท วันขอหยุด ระยะพักเวร วันหยุดติดกัน เวรดึกต่อเช้า โควตา ขั้นต่ำเวรต่อคน ผลัดที่ขอไม่ลง และรุ่นพี่ประจำผลัด หากผิดกฎ ระบบจะไม่เปลี่ยนตารางและแจ้งเหตุผลในข้อความ การลากสลับจะตรวจผลลัพธ์สุดท้ายของทั้งการสลับ เมื่อสร้างตารางใหม่ นำเข้าไฟล์ หรือย้อนกลับ ระบบจะตรวจการแก้ไขเก่าอีกครั้ง รายการที่ใช้ไม่ได้แล้วจะถูกตัดออกพร้อมข้อความเดียว แผง "เงื่อนไขที่ต้องผ่อนปรน" เหนือตารางแสดงเฉพาะกฎที่ผ่อนปรนในการจัดอัตโนมัติ สถิติและป้ายเตือนอัปเดตทันที กดปุ่มย้อนกลับ (Undo) ที่แถบเครื่องมือเหนือตาราง (ปรากฏหลังแก้ไข) หรือ <b>Ctrl+Z</b> เพื่อย้อนการแก้ไขทั้งหมด รวมถึงการสลับด้วยการลาก (ถ้าเคอร์เซอร์อยู่ในช่องพิมพ์ Ctrl+Z จะย้อนข้อความตามปกติ) เมื่อเปลี่ยนเดือน ปี หรือช่วงวันที่ การแก้ไขด้วยตนเองจะถูกล้างอัตโนมัติและมีข้อความแจ้งเตือน ส่วนการลบแพทย์ (เช่น ด้วย Backspace) ไม่สามารถย้อนกลับได้
                         </p>
                     </div>
                     <!-- Section 6 -->
@@ -1266,7 +1294,7 @@
                             <span data-i18n="manualSection8Title">8. โหมดจัดเวร 3 ผลัด (Shift-Based Mode)</span>
                         </h4>
                         <p class="text-ink-2 dark:text-slate-300 text-[13px]" data-i18n-html="manualSection8Body">
-                            จัดเวร 3 ผลัดต่อวัน (เช้า บ่าย ดึก) และกำหนดจำนวนคนของแต่ละผลัดได้อิสระ ห้ามอยู่เวรเช้าต่อจากเวรดึก และห้ามอยู่เวรดึกในวันก่อนวันขอหยุดเท่านั้น (เวรเช้าและบ่ายยังจัดได้) สถิติสรุปจะแยกตามผลัด
+                            จัดเวร 3 ผลัดต่อวัน (เช้า บ่าย ดึก) และกำหนดจำนวนคนของแต่ละผลัดได้อิสระ ห้ามอยู่เวรเช้าต่อจากเวรดึก และห้ามอยู่เวรดึกในวันก่อนวันขอหยุดเท่านั้น (เวรเช้าและบ่ายยังจัดได้) แต่ละแถวในวันขอพักเลือกได้ว่าพักทั้งวัน ไม่ลงบางผลัด หรือลงได้เฉพาะบางผลัด ถ้าติ๊กรุ่นพี่ไว้ ทุกผลัดจะมีรุ่นพี่อย่างน้อย 1 คน ไม่มีใครว่างจะขึ้นว่าขาดคน ถ้าคืนไหนคนน้อยกว่าปกติได้ ใส่จำนวนที่ "เวรดึกที่ว่างได้ต่อคืน" ช่องนั้นจะขึ้นว่าว่างและไม่นับว่าขาดคน สถิติสรุปจะแยกตามผลัด
                         </p>
                     </div>
 

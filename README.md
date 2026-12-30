@@ -32,6 +32,9 @@
 - **Night Floor (Minimum shifts per doctor)**: `#inputMinNightShifts` (default 0 in this fork, upstream 14; `0` disables, clamped 0-60) guarantees every doctor at least that many shifts. Applies to standard, role-based and shift-night (non-role) rosters; role + shift and quota modes use the legacy solver and show a warning toast.
   - **Allow an extra doctor on a night** (`#chkAllowExtraNightDoctor`, default on): adds at most one extra doctor per night, only on as many nights as needed, spread across the month and allocated by role need. A plan note above the results reads `N slots + M extras = total shifts -> X each`.
   - **Night Cap (er-roster fork)**: `#inputNightCap` (default `0` = no cap) is a hard limit on Night slots per doctor in Shift-Based Mode. It holds at every cascade level, for locked special-duty doctors and for manual edits; a minimum above the cap is refused.
+  - **Shifts Off (er-roster fork)**: in Shift-Based Mode an Off Requests row can cover some shifts instead of the whole day ("no morning", "afternoon only"). It is never relaxed, and it leaves the night before open. The file keeps it as `shifts` on the row, the letters of the barred shifts: `M`, `A`, `N`, `AN`, `MN` or `MA`.
+  - **Seniors (er-roster fork)**: tick them under the shift counts (`#inputSeniorDocs`, nobody = no such rule). One slot of every shift is kept for a senior and shows `ขาดคน` when none is free; the others still fill the rest. With quotas, a second senior joins a shift only while the seniors' remaining duties cover every shift still to come.
+  - **Nights That May Run Short (er-roster fork)**: `#inputNightOptional` (default `0`) is how many night slots may stay empty, never all of them. They show as empty, not as `ขาดคน`, and when the quotas add up to fewer duties than there are slots, the gaps go there first.
   - **Exact feasibility refusals**: the run is refused with the arithmetic when the calendar cannot supply the floor (e.g. 70 required / 60 available), or on per-doctor capacity or role-need shortfalls.
   - **Rest is never relaxed in floor mode**: if a slot cannot be filled without breaking the rest rule, the run is refused and names the days. Shift-night floor ranking is by slot kind, so day slots keep below-floor doctors free for nights.
   - With floor `0` the legacy cascade (below) applies; its relaxations are listed per day in the warnings panel (`#relaxationPanel`) and the success toast shows the warning count.
@@ -41,7 +44,7 @@
 - **Strict Deduplication**: Enforces a strict uniqueness check to ensure the exact same doctor cannot be scheduled for multiple slots on the same day, even during forced Must-Fill cascades.
 - **Conflict / Hate List**: Excludes incompatible doctors (e.g., `A:B` or `A conflicts with B`) from working the same shift.
 - **Off Requests**: Enforces days off; no shifts are allocated on requested off days or on the day prior to an off day.
-- **Holiday Spacing**: Prevents doctors from working consecutive weekend/holiday shifts.
+- **Holiday Spacing**: Prevents doctors from working consecutive weekend/holiday shifts, unless `#chkAllowHolidayPairs` (er-roster fork, off by default) allows it.
 - **Queue Locking**: Supports locking a specific group of doctors to cover special slots in two modes:
   - **First N Days (default)**: Locks the group to a contiguous day range. A configurable *Start Day* allows partial-month windows (e.g. days 7 – 14) — not just "from day 1". Locked doctors follow the same rules as everyone else. On a day none of them can work, or when another slot needs someone they conflict with, the normal fill takes over.
   - **Every [Weekday]**: Locks the group onto every occurrence of a chosen weekday (e.g. every Sunday) within the schedule range, correctly spanning custom multi-month ranges. A warning toast is displayed if no matching weekdays exist.
@@ -56,7 +59,7 @@
 ### 3. Interactive UI & Customization
 - **Structured Interactive Inputs**: All configuration settings (Doctor Roles, Quotas, Conflict Lists, Holidays, Off Requests) use intuitive structured components (steppers, dropdowns, and chips) to eliminate formatting errors, syncing seamlessly to the internal scheduling engine.
 - **Table, Calendar, & Person Views**: View duties in a clean date-list format, an interactive month calendar, or a pivoted person-centric grid.
-- **Validated Manual Edits**: Every manual edit (dropdown, drag/drop, person view, mobile sheet, reset-to-auto) is checked before anything changes: duplicate, conflict, role, off request, rest, holiday, night-to-morning, quota and floor. A rejection shows a translated (Thai/English) toast naming the rule. Overrides are re-validated on regenerate, import and undo; invalid ones are dropped with one toast.
+- **Validated Manual Edits**: Every manual edit (dropdown, drag/drop, person view, mobile sheet, reset-to-auto) is checked before anything changes: duplicate, conflict, role, off request, rest, holiday, night-to-morning, quota, night cap, floor, shifts off and seniors. A rejection shows a translated (Thai/English) toast naming the rule. Overrides are re-validated on regenerate, import and undo; invalid ones are dropped with one toast.
 - **Manual Overrides & Drag-and-Drop**: Easily correct schedules manually. You can **drag and drop** a doctor's name from one slot to another in the calendar for 2-way swaps; the final state of the whole swap is validated.
 - **Duty-Sheet Design**: Anuphan font, ink masthead, paper/sheet surfaces, a 4px colour spine per doctor chip, a red edge on weekends/holidays, a coverage band (total / shortages / average), a print header with title and period, and an app icon. Toasts and the warnings panel are `aria-live`.
 - **Undo / History Stack**: Safely navigate manual corrections. The app tracks a 20-step stack of manual edits; press `Ctrl+Z` or the **Undo** button (shown once there is something to undo) to revert cell edits and Reset-all. Undo rebuilds the schedule from the solver's original picks, so it never needs a new solver run. Removing a doctor is not undoable.
@@ -85,7 +88,7 @@ git clone https://github.com/PleumA/doctor-scheduler
 cd PleumA.github.io
 npm install          # install all dependencies
 npm run build        # compile Tailwind CSS → dist/output.css
-npm test             # run all 52 test suites (Playwright e2e runs last; needs system Chrome)
+npm test             # run all 58 test suites (Playwright e2e runs last; needs system Chrome)
 npm run lint         # ESLint + Prettier check (0 errors expected)
 npx serve .          # serve locally at http://localhost:3000
 ```
@@ -143,7 +146,7 @@ Built for high reliability, clean execution, and security:
 | `.github/workflows/ci.yml` | GitHub Actions CI: lint → test → build |
 | `sitemap.xml` | Single-page sitemap for SEO |
 | `robots.txt` | Crawler permission file |
-| `tests/*.test.js` | **52 test suites** covering solver logic, night floor, carry-over, override validation, relaxation report, toast a11y, UI DOM (jsdom, via `tests/domHarness.js`), quotas, XSS, import rollback, undo/overrides, calendar export, service worker, and guard tests for Tailwind classes and translation copy. `tests/playwrightE2e.test.js` (real Chrome via `playwright-core`) runs last. Run with `npm test`. |
+| `tests/*.test.js` | **58 test suites** covering solver logic, night floor, carry-over, override validation, relaxation report, toast a11y, UI DOM (jsdom, via `tests/domHarness.js`), quotas, XSS, import rollback, undo/overrides, calendar export, service worker, and guard tests for Tailwind classes and translation copy. `tests/playwrightE2e.test.js` (real Chrome via `playwright-core`) runs last. Run with `npm test`. |
 | `run-tests.js` | Built-in test runner — no Jest required; runs the e2e suite last; fails on `UNHANDLED`/`TypeError` output and on timeouts |
 | `DESIGN_SYSTEM.md` | Reusable component classes and colour tokens |
 | `DEVELOPER_GUIDE.md` | Full contributor setup, build, lint, test, and release guide |

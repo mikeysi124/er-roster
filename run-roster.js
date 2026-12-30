@@ -6,7 +6,8 @@
 // [{ "name": "A", "type": "night" or "duty", "holiday": false }] }, each doctor once a type. The rest
 // rules count them. Leave out a day not known, [] is a day nobody worked.
 // Runs the real app through tests/domHarness.js, prints the table and re-checks on its own:
-// off requests, one duty a day, no morning after a night, the night cap.
+// off requests and shifts off, one duty a day, no morning after a night, the night cap, a senior on
+// every shift.
 // Off dates are day numbers in a month, DD/MM/YYYY in a custom date range, as in the app.
 // shortcut: 3-shift mode only, extend when a roster in another mode has to run here
 const fs = require('fs');
@@ -54,6 +55,9 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
     const dayText = (n) =>
         rc.isCustomDateRange ? isoDays[n - 1].slice(5).split('-').reverse().join('/') : String(n);
     const off = new Set();
+    const shiftOff = new Set();
+    const SHIFTS = { M: 'เช้า', A: 'บ่าย', N: 'ดึก' };
+    const shiftOf = (i) => (i < cut[0] ? 'M' : i < cut[1] ? 'A' : 'N');
     (cfg.offData || []).forEach((r) => {
         const names = String(r.names ?? '')
             .split(',')
@@ -67,7 +71,11 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
                 const [a, b = a, more] = p.split('-').map((x) => dayNo(x.trim()));
                 if (more !== undefined || a < 1 || a > b || b > rc.numDays)
                     return bad.push(`ตรวจวันขอหยุดไม่ได้ ${p.trim()}`);
-                for (let d = a; d <= b; d++) names.forEach((n) => off.add(`${d}|${n}`));
+                for (let d = a; d <= b; d++)
+                    names.forEach((n) => {
+                        if (r.shifts) for (const s of r.shifts) shiftOff.add(`${d}${s}|${n}`);
+                        else off.add(`${d}|${n}`);
+                    });
             });
     });
     // A misspelt name in these two silently switches the rule off
@@ -84,8 +92,14 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
         String(inputs.inputSpecialDocs ?? '')
             .split(',')
             .forEach((n) => known(n.trim(), 'เวรล็อกคิว'));
+    const seniors = String(inputs.inputSeniorDocs ?? '')
+        .split(',')
+        .map((n) => n.trim())
+        .filter(Boolean);
+    seniors.forEach((n) => known(n, 'รุ่นพี่'));
     if (rc.roleBased) console.log('บทบาท', w.document.getElementById('inputDoctorRoles').value);
     let shortage = 0;
+    let open = 0;
     // Who had the night before the first day, when the file holds it
     const eve = rc.realDays[w.eval('addDays(globalResult.config.periodStart, -1)')] || [];
     let lastNight = eve.filter((d) => d.type === 'night').map((d) => d.name);
@@ -93,8 +107,16 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
     for (const row of g.schedule) {
         const names = row.selectedDocs.map(name);
         shortage += names.filter((n) => n === 'ขาด').length;
+        if (!row.isNoDuty) open += names.filter((n) => n === '-').length;
+        for (const [s, shift] of Object.entries(SHIFTS)) {
+            const team = names.filter((n, i) => shiftOf(i) === s && n !== '-');
+            if (seniors.length && team.length && !team.some((n) => ['ขาด', ...seniors].includes(n)))
+                bad.push(`เวร${shift}ไม่มีรุ่นพี่ ${dayText(row.day)}`);
+        }
         names.forEach((n, i) => {
             if (off.has(`${row.day}|${n}`)) bad.push(`${n} ลงเวรวันขอหยุด ${dayText(row.day)}`);
+            if (shiftOff.has(`${row.day}${shiftOf(i)}|${n}`))
+                bad.push(`${n} ลงเวร${SHIFTS[shiftOf(i)]}ที่ขอไม่ลง ${dayText(row.day)}`);
             if (n !== 'ขาด' && n !== '-' && names.indexOf(n) !== i)
                 bad.push(`${n} ซ้ำ 2 กะวันที่ ${dayText(row.day)}`);
             if (i < cut[0] && n !== 'ขาด' && n !== '-' && lastNight.includes(n))
@@ -114,7 +136,7 @@ const { loadApp, settle, snap, importJSON } = require('./tests/domHarness');
             bad.push(`${s.name} ดึก ${s.night} เกิน cap ${rc.nightCap}`);
     }
     console.log(
-        `\nช่องขาดคน ${shortage} · กฎที่ผ่อน ${g.relaxations.length} · Allow Blank Days ${rc.allowBlankDays}`
+        `\nช่องขาดคน ${shortage} · ${rc.nightOptional ? `ดึกที่ปล่อยว่าง ${open} · ` : ''}กฎที่ผ่อน ${g.relaxations.length} · Allow Blank Days ${rc.allowBlankDays}`
     );
     if (g.relaxations.length) console.log(JSON.stringify(g.relaxations, null, 1));
     w.eval("currentLang = 'th'; renderCarryNote()"); // the app's own words on the days before

@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness');
+const { loadApp, reset, settle, setInput, snap, validIdx, runner } = require('./domHarness');
 
 (async () => {
     const w = await loadApp();
@@ -30,6 +30,42 @@ const { loadApp, reset, settle, setInput, snap, runner } = require('./domHarness
         assert.strictEqual(w.eval('globalResult.schedule[7].dayName'), 'Sunday'); // 1 Feb 2026
         assert.strictEqual(w.eval('globalResult.schedule[0].dayDisplay'), '25/01/2026');
         assert.strictEqual(w.eval('globalResult.schedule[7].dayDisplay'), '01/02/2026');
+    });
+
+    await test('a slot changed from its menu drags the doctor it shows, and is swapped for them', async () => {
+        for (const view of ['btn-day-', 'btn-cal-day-']) {
+            reset(w, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H']);
+            setInput(w, 'inputOffDutyPeriod', '0');
+            await w.generateSchedule();
+            await settle(w);
+            const on = (day) => snap(w, `globalResult.schedule[${day - 1}].selectedDocs`)[0].name;
+            const button = (day) => d.getElementById(`${view}${day}-slot-0`);
+            const drag = (from, to) => {
+                let data = '';
+                for (const [day, type] of [
+                    [from, 'dragstart'],
+                    [to, 'drop'],
+                ]) {
+                    const event = new w.Event(type, { bubbles: true, cancelable: true });
+                    event.dataTransfer = { setData: (_, v) => (data = v), getData: () => data };
+                    button(day).dispatchEvent(event);
+                }
+            };
+            const change = (day) => w.updateDoctorAssignment(day, 0, validIdx(w, day, 0, 0));
+            change(6);
+            const [moved, other] = [on(6), on(20)];
+            const legal = (day, doc) =>
+                w.validateManualAssignment(w.eval('resultConfig()'), day, 0, doc).ok;
+            assert.ok(legal(20, moved) && legal(6, other), 'pick other days for this test');
+            drag(6, 20);
+            assert.deepStrictEqual([on(6), on(20)], [other, moved], `${view}: dragged`);
+            w.undoLastAction();
+            change(6);
+            const now = on(6);
+            assert.ok(legal(20, now), 'pick other days for this test');
+            drag(20, 6);
+            assert.deepStrictEqual([on(6), on(20)], [other, now], `${view}: dropped on`);
+        }
     });
 
     await test('I7: Backspace on the empty doctor input goes through removeDoctor', async () => {

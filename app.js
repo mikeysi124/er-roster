@@ -3653,19 +3653,13 @@ function applyManualOverrides(config) {
     });
     applicable.sort((a, b) => a.day - b.day || a.slotIndex - b.slotIndex);
     const dropped = [];
-    while (applicable.length > 0 && !validateEdits(config, markShort(config, applicable)).ok) {
+    while (applicable.length > 0 && !validateEdits(config, shownAfter(config, applicable)).ok) {
         const bad = applicable.pop();
         dropped.push(bad);
         delete manualOverrides[bad.day][bad.slotIndex];
         if (Object.keys(manualOverrides[bad.day]).length === 0) delete manualOverrides[bad.day];
     }
-    markShort(config, applicable).forEach(({ day, slotIndex, doc }) => {
-        const dayRow = globalResult.schedule[day - 1];
-        dayRow.selectedDocs[slotIndex] = {
-            name: doc,
-            role: dayRow.selectedDocs[slotIndex]?.role || 'Default',
-        };
-    });
+    showSlots(shownAfter(config, applicable));
 
     // Notes depend on who is assigned, so refresh them all
     globalResult.schedule.forEach((row) => updateDayNote(row, null, config));
@@ -3947,6 +3941,21 @@ function updateTargetedCellDOM(day, slotIndex) {
         if (span) span.innerText = displayDoc;
     }
 
+    // It drags what it shows
+    const docIndex =
+        docName === SHORTAGE_MARKER
+            ? -1
+            : doctors.includes(docName)
+              ? doctors.indexOf(docName)
+              : -2;
+    [btnTable, btnCal].forEach((btn) => {
+        btn?.setAttribute(
+            'ondragstart',
+            `handleDragStart(event, ${day}, ${slotIndex}, ${docIndex})`
+        );
+        btn?.setAttribute('ondrop', `handleDrop(event, ${day}, ${slotIndex}, ${docIndex})`);
+    });
+
     // A choice or reset refreshes (highlight, Reset to auto) and closes this cell's dropdowns;
     // focus goes back to the cell button of whichever dropdown was open
     const optionsHtml = getCellDropdownOptionsHtml(day, slotIndex, docName, resultConfig());
@@ -4035,23 +4044,41 @@ const mayStayOpen = (config, slotIndex) =>
     !config.isShiftBased ||
     (shiftAt(slotIndex, config) === 'N' && (config.nightOptional > 0 || config.minNightShifts > 0));
 
-// Edits as the roster shows them: a slot emptied by hand is short, except on a night that keeps
-// enough slots without it. Outside shift mode open is the user's own word.
-function markShort(config, edits) {
+// The days of these edits as the roster will show them: the solver's picks, the overrides, the
+// edits. In shift mode a slot they leave empty is short, except on a night that keeps enough slots
+// and its senior. Worked out afresh each time, so it goes back to open once the night is filled.
+// Outside shift mode open is the user's own word.
+function shownAfter(config, edits) {
     if (!config.isShiftBased) return edits;
-    return edits.map((e) => {
-        const row = globalResult.schedule[e.day - 1];
-        if (e.doc !== '-' || !row || row.isNoDuty) return e;
-        const kept = row.selectedDocs.filter((s, i) => {
-            const edit = edits.find((x) => x.day === e.day && x.slotIndex === i);
-            // Of several emptied at once the first may stay open, the later ones are short
-            const open = edit ? edit.doc === '-' && i <= e.slotIndex : s.name === '-';
-            return shiftAt(i, config) === 'N' && !open;
-        }).length;
-        const enough = kept >= config.nightSlots - config.nightOptional;
-        return shiftAt(e.slotIndex, config) === 'N' && enough ? e : { ...e, doc: SHORTAGE_MARKER };
+    const seniors = config.seniors || [];
+    return [...new Set(edits.map((e) => e.day))].flatMap((day) => {
+        const picks = { ...manualOverrides[day] };
+        edits.filter((e) => e.day === day).forEach((e) => (picks[e.slotIndex] = e.doc));
+        const row = globalResult.originalSchedule[day - 1];
+        const names = row.selectedDocs.map((s, i) => picks[i] ?? s.name);
+        const isNight = (_, i) => shiftAt(i, config) === 'N';
+        names.forEach((name, i) => {
+            if (name !== '-' || row.isNoDuty) return;
+            const there = names.filter(isNight).filter((n) => n !== '-');
+            const fine =
+                isNight(name, i) &&
+                there.length >= config.nightSlots - config.nightOptional &&
+                (!seniors.length ||
+                    there.some((n) => n === SHORTAGE_MARKER || seniors.includes(n)));
+            if (!fine) names[i] = SHORTAGE_MARKER;
+        });
+        return names.map((doc, slotIndex) => ({ day, slotIndex, doc }));
     });
 }
+
+const showSlots = (shown) =>
+    shown.forEach(({ day, slotIndex, doc }) => {
+        const { selectedDocs } = globalResult.schedule[day - 1];
+        selectedDocs[slotIndex] = {
+            name: doc,
+            role: selectedDocs[slotIndex]?.role || 'Default',
+        };
+    });
 
 // Check proposed slot replacements (applied together as one unit) against the hard rules on the
 // displayed schedule. edits: [{ day, slotIndex, doc }]. Returns the first failing rule:
@@ -4211,7 +4238,7 @@ function validateEdits(config, edits) {
 }
 
 function validateManualAssignment(config, day, slotIndex, newDoctor) {
-    return validateEdits(config, [{ day, slotIndex, doc: newDoctor }]);
+    return validateEdits(config, shownAfter(config, [{ day, slotIndex, doc: newDoctor }]));
 }
 
 // Reason label and detail come from translations (editReason_*, editDetail_*); showToast escapes
@@ -4231,21 +4258,18 @@ const toastEditRejected = (v) => {
 // edits: [{ day, slotIndex, docIndex }]. Returns false (nothing changed, toast shown) if illegal.
 window.applyPairedEdits = function (edits) {
     if (!globalResult) return false;
+    const resolved = edits.map((e) => ({
+        day: e.day,
+        slotIndex: e.slotIndex,
+        doc:
+            e.docIndex === -1
+                ? SHORTAGE_MARKER
+                : e.docIndex >= 0
+                  ? globalResult.doctors[e.docIndex]
+                  : '-',
+    }));
     const config = resultConfig();
-    const resolved = markShort(
-        config,
-        edits.map((e) => ({
-            day: e.day,
-            slotIndex: e.slotIndex,
-            doc:
-                e.docIndex === -1
-                    ? SHORTAGE_MARKER
-                    : e.docIndex >= 0
-                      ? globalResult.doctors[e.docIndex]
-                      : '-',
-        }))
-    );
-    const v = validateEdits(config, resolved);
+    const v = validateEdits(config, shownAfter(config, resolved));
     if (!v.ok) {
         toastEditRejected(v);
         return false;
@@ -4253,10 +4277,7 @@ window.applyPairedEdits = function (edits) {
     pushToUndoStack();
     window.isDragAndDropOperation = true;
     try {
-        edits.forEach((e, i) => {
-            const short = resolved[i].doc === SHORTAGE_MARKER;
-            window.updateDoctorAssignment(e.day, e.slotIndex, short ? -1 : e.docIndex);
-        });
+        edits.forEach((e) => window.updateDoctorAssignment(e.day, e.slotIndex, e.docIndex));
     } finally {
         window.isDragAndDropOperation = false;
     }
@@ -4279,7 +4300,6 @@ window.updateDoctorAssignment = function (day, slotIndex, docIndex) {
     // Hard rules first. Drag/drop moves are validated as a pair by applyPairedEdits, which
     // then sets the flag so the transient single-step state is not re-checked here.
     if (!window.isDragAndDropOperation) {
-        newDoctor = markShort(config, [{ day, slotIndex, doc: newDoctor }])[0].doc;
         const v = validateManualAssignment(config, day, slotIndex, newDoctor);
         if (!v.ok) {
             toastEditRejected(v);
@@ -4296,13 +4316,11 @@ window.updateDoctorAssignment = function (day, slotIndex, docIndex) {
     manualOverrides[day][slotIndex] = newDoctor;
 
     // Update active state
-    globalResult.schedule[day - 1].selectedDocs[slotIndex] = {
-        name: newDoctor,
-        role: globalResult.schedule[day - 1].selectedDocs[slotIndex]?.role || 'Default',
-    };
+    const shown = shownAfter(config, [{ day, slotIndex, doc: newDoctor }]);
+    showSlots(shown);
     updateDayNote(globalResult.schedule[day - 1], null, config);
 
-    updateTargetedCellDOM(day, slotIndex);
+    shown.forEach((e) => updateTargetedCellDOM(day, e.slotIndex));
 
     showToast(
         currentLang === 'th'
@@ -4494,15 +4512,13 @@ window.resetSlotToAuto = function (day, slotIndex) {
         globalResult &&
         globalResult.originalSchedule &&
         globalResult.originalSchedule[day - 1].selectedDocs[slotIndex];
-    const [auto] = autoDoc
-        ? markShort(resultConfig(), [{ day, slotIndex, doc: autoDoc.name }])
+    const shown = autoDoc
+        ? shownAfter(resultConfig(), [{ day, slotIndex, doc: autoDoc.name }])
         : [];
-    if (auto) {
-        const v = validateEdits(resultConfig(), [auto]);
-        if (!v.ok) {
-            toastEditRejected(v);
-            return;
-        }
+    const v = validateEdits(resultConfig(), shown);
+    if (!v.ok) {
+        toastEditRejected(v);
+        return;
     }
     pushToUndoStack();
     if (manualOverrides[day]) {
@@ -4513,14 +4529,11 @@ window.resetSlotToAuto = function (day, slotIndex) {
     }
 
     if (globalResult && globalResult.originalSchedule) {
-        globalResult.schedule[day - 1].selectedDocs[slotIndex] = {
-            name: auto ? auto.doc : '',
-            role: autoDoc ? autoDoc.role : 'Default',
-        };
+        showSlots(shown);
         const config = resultConfig();
         updateDayNote(globalResult.schedule[day - 1], null, config);
 
-        updateTargetedCellDOM(day, slotIndex);
+        shown.forEach((e) => updateTargetedCellDOM(day, e.slotIndex));
 
         recalculateCounts(config);
         renderSummaryTable(config);

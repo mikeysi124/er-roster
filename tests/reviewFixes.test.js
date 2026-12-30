@@ -330,7 +330,7 @@ const runRoster = (cfg, breakApp) =>
             runRoster(emptied),
             runRoster(
                 emptied,
-                'markShort = (config, edits) => edits; validateEdits = () => ({ ok: true })'
+                'shownAfter = (config, edits) => edits; validateEdits = () => ({ ok: true })'
             ),
         ]);
         assert.strictEqual(good.code, 0, good.out.slice(-300));

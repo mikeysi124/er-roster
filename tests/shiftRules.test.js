@@ -316,18 +316,65 @@ const SHORTAGE = '__SHORTAGE__';
         empty(1, 1);
         assert.deepStrictEqual(names()[0], [SHORTAGE, '-', first[1]]);
         w.resetSlotToAuto(1, 2);
-        assert.deepStrictEqual(names()[0], [SHORTAGE, '-', SHORTAGE]);
+        assert.deepStrictEqual(names()[0], [SHORTAGE, SHORTAGE, '-']);
         assert.strictEqual(short(), 2);
+        // Somebody back on the night, and one may be missing again: by hand, by undo, on screen too
+        const cell = () => w.document.getElementById('btn-day-1-slot-1').getAttribute('aria-label');
+        assert.match(cell(), /Shortage/);
+        w.updateDoctorAssignment(1, 2, night);
+        assert.deepStrictEqual(names()[0], [SHORTAGE, '-', first[1]]);
+        assert.match(cell(), /Open/);
+        assert.strictEqual(short(), 1);
+        empty(1, 2);
+        assert.deepStrictEqual(names()[0], [SHORTAGE, SHORTAGE, '-']);
         w.undoLastAction();
         assert.deepStrictEqual(names()[0], [SHORTAGE, '-', first[1]]);
+        const saved = snap(w, 'getCurrentConfig()');
+        assert.deepStrictEqual(saved.manualOverrides[1], { 0: '-', 1: '-', 2: first[1] });
 
         // A file made before says "open" for all of them; every edit in it stays
-        const saved = snap(w, 'getCurrentConfig()');
         const manualOverrides = { 1: { 0: '-', 1: '-', 2: '-' }, 2: { 0: SHORTAGE } };
         await importJSON(w, { ...saved, manualOverrides });
-        assert.deepStrictEqual(names()[0], [SHORTAGE, '-', SHORTAGE]);
+        assert.deepStrictEqual(names()[0], [SHORTAGE, SHORTAGE, '-']);
         assert.strictEqual(names()[1][0], SHORTAGE);
         assert.strictEqual(short(), 3);
+        // Short because the user says so, not because the slot is empty: that stays
+        w.updateDoctorAssignment(1, 1, -1);
+        w.updateDoctorAssignment(1, 2, night);
+        assert.deepStrictEqual(names()[0], [SHORTAGE, SHORTAGE, first[1]]);
+
+        // Two on a night, one of them the senior: only the other may be missing without a word
+        setup(['A', 'B', 'C', 'D'], {
+            slots: [0, 0, 2],
+            inputs: { inputNightOptional: 1, inputSeniorDocs: 'A' },
+            ticks: { chkAllowHolidayPairs: true },
+        });
+        const days = await run();
+        const day = days.findIndex((d) => d.includes('A') && !d.includes('-')) + 1;
+        const senior = days[day - 1].indexOf('A');
+        empty(day, 1 - senior);
+        assert.strictEqual(names()[day - 1][1 - senior], '-');
+        w.undoLastAction();
+        empty(day, senior);
+        assert.strictEqual(names()[day - 1][senior], SHORTAGE);
+        // The morning's only senior may go to the open night: the morning then says who is missing
+        setup(['A', 'B', 'C', 'D'], {
+            slots: [2, 0, 2],
+            off: [
+                { date: '1', names: 'D' },
+                { date: '2', names: 'A, B', shifts: 'M' }, // free to work the night before
+            ],
+            inputs: { inputNightOptional: 1, inputSeniorDocs: 'A, B' },
+            ticks: { chkAllowHolidayPairs: true },
+        });
+        const [[lead, other, late, open]] = await run();
+        assert.deepStrictEqual([other, open], ['C', '-']);
+        const move = [
+            { day: 1, slotIndex: 0, docIndex: -2 },
+            { day: 1, slotIndex: 3, docIndex: docs.indexOf(lead) },
+        ];
+        assert.strictEqual(w.applyPairedEdits(move), true);
+        assert.deepStrictEqual(names()[0], [SHORTAGE, 'C', late, lead]);
 
         // Outside shift mode "open" is what the user says it is
         setup(docs, { ticks: { chkShiftBased: false } });

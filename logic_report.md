@@ -390,7 +390,7 @@ Here is a detailed breakdown of the functions in `app.js`:
     *   `slotIndex`: The slot index.
     *   `doctorIndex`: The index of the selected doctor in the global `doctors` array.
         *   `-1` maps to `SHORTAGE_MARKER` (`ขาดคน`).
-        *   `-2` maps to empty (`-`). In shift mode an emptied slot is `SHORTAGE_MARKER` instead, unless enough of the night is still filled (`markShort`, section 4 of the override pipeline).
+        *   `-2` maps to empty (`-`). In shift mode the slot shows as `SHORTAGE_MARKER` unless the night can spare it (`shownAfter`, section 4 of the override pipeline).
 *   **Responsibility**: Registers manual changes. It first validates the edit (`validateManualAssignment`; rejected edits change nothing and show a toast), then updates `manualOverrides`, updates the clicked cell in the DOM immediately, and automatically recalculates/renders the Individual Duty Summary table and Stats Dashboard.
 
 #### `resetSlotToAuto(day, slotIndex)`
@@ -476,7 +476,7 @@ Overrides belong to a period (`overridesPeriod`, e.g. `10-2026`). They change on
 
 ### 4. Override Validation & Re-validation
 
-In shift mode a slot an edit leaves empty is short (`markShort(config, edits)`), so it is counted and shown like any other shortage. A night keeps the empty slot open while at least `nightSlots - nightOptional` of its slots are filled. The menus offer `- ว่าง` only where it can stay. The same goes for overrides that are applied again after a run, an import or an undo.
+In shift mode a slot an edit leaves empty is short, so it is counted and shown like any other shortage. A night keeps it open while at least `nightSlots - nightOptional` of its slots are filled and, when seniors are listed, one of them is there. `shownAfter(config, edits)` works this out for the whole day, from the solver's picks, the overrides and the edits, on every edit, reset, undo, import and run. `manualOverrides` keeps the `-` that was picked, so a short slot goes back to open once the night is filled again. The menus offer `- ว่าง` only where it can stay.
 
 Every way of editing a slot (cell dropdown, drag/drop, person view, mobile sheet, reset-to-auto) goes through `validateEdits(config, edits)` **before anything changes**. It checks the displayed schedule with the edits overlaid and returns the first failing rule:
 

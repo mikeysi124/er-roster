@@ -156,7 +156,7 @@ Web/
 ### Validator API (manual edits)
 - `validateEdits(config, edits)` - `edits` is `[{day, slotIndex, doc}]`. Simulates the whole final state (so a drag/drop swap is judged as a pair) and returns `{ok: true}` or `{ok: false, reason, detailKey, params}`. Rules: duplicate, conflict, role, off request, rest, holiday, night->morning, quota, night cap, floor, shiftOff, senior.
 - `validateManualAssignment(config, day, slotIndex, newDoctor)` - one-edit wrapper over `validateEdits`.
-- `markShort(config, edits)` - run before `validateEdits` on every path: in shift mode an edit to `'-'` becomes `SHORTAGE_MARKER`, unless the night still has `nightSlots - nightOptional` slots filled.
+- `shownAfter(config, edits)` - the edited days as they will show, every slot, for `validateEdits` and for the table. In shift mode an emptied slot is `SHORTAGE_MARKER` unless the night can spare it. Never store its result in `manualOverrides`: they keep the `'-'` the user picked.
 - `window.applyPairedEdits(edits)` - edits use `{day, slotIndex, docIndex}` (`-1` = shortage, `<-1` = empty). Validates first, shows `toastEditRejected` on failure and changes nothing, else pushes one undo snapshot and applies all edits.
 - Every edit path (dropdown, drag/drop, person view, mobile sheet, reset-to-auto) must call a validator before mutating. Rejection text comes from `editReason_*` / `editDetail_*` keys in `translations.js` (Thai and English).
 
